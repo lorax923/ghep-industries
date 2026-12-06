@@ -1,13 +1,10 @@
-# GHEP 420
+# GHEP 420 — Premium Platform v2.0
 
-- backend/  -> API (progetto Vercel "ghep-api")
-- cliente/  -> piattaforma ordini per i clienti
-- gestore/  -> pannello del gestore (password predefinita: 1010)
+Piattaforma protetta con transizioni fluide, modalità Giorno/Notte integrata, chat avanzata con risposte preimpostate ("vieni a melas", "sto arrivando a melas", "vieni sotto casa", "sto uscendo di casa", "sono occupato"), guide per l'installazione PWA (Safari/Chrome) e condivisione rapida.
 
-Nomi prodotti: backend/seed.js (cerca "COMPILA") oppure direttamente dal pannello gestore > Catalogo.
-Messaggi rapidi del gestore: gestore/src/Chat.jsx (array RAPIDE).
-
-Prova locale:
-  cd backend && npm install && npm start     (porta 5001)
-  cd cliente && npm install && npm start     (porta 3000)
-  cd gestore && npm install && npm start     (porta 3001)
+## Avvio rapido
+```bash
+npm install
+npm run dev
+```
+Accedi con passcode: **420**
