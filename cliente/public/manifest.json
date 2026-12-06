@@ -1,8 +1,16 @@
 {
   "name": "GHEP 420",
   "short_name": "GHEP 420",
+  "description": "GHEP 420 — Area Clienti Riservata",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#080808",
-  "theme_color": "#C5A059"
+  "background_color": "#0a0a0a",
+  "theme_color": "#C5A059",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
 }
