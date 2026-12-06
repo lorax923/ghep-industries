@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#080808"/>
-  <rect x="24" y="24" width="464" height="464" rx="96" fill="none" stroke="#C5A059" stroke-width="12"/>
-  <text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#f5f5f7" font-family="sans-serif" font-size="92" font-weight="300" letter-spacing="16">GHEP</text>
-  <text x="50%" y="66%" dominant-baseline="middle" text-anchor="middle" fill="#C5A059" font-family="sans-serif" font-size="68" font-weight="600" letter-spacing="12">420</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#080808"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#C5A059" font-family="sans-serif" font-size="96" font-weight="bold">GHEP</text></svg>

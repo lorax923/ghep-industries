@@ -5,13 +5,7 @@ module.exports = {
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
-    extend: {
-      colors: {
-        accent: 'var(--accent)',
-        accentSoft: 'var(--accent-soft)',
-        accentBorder: 'var(--accent-border)',
-      }
-    },
+    extend: {},
   },
   plugins: [],
 };
