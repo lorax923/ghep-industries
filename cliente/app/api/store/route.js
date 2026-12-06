@@ -7,16 +7,26 @@ const redis = new Redis({
 });
 
 const ORDERS_KEY = 'ghep420:orders:permanent';
+const PRODUCTS_KEY = 'ghep420:products:permanent';
 const MSG_TTL_SECONDS = 86400; // 24 ore
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get('orderId');
+    const type = searchParams.get('type');
 
     if (orderId) {
       const msgs = (await redis.get(`ghep420:chat:${orderId}`)) || [];
       return NextResponse.json({ messages: msgs });
+    }
+
+    if (type === 'products') {
+      const products = (await redis.get(PRODUCTS_KEY)) || [
+        { id: '1', name: 'Purple', price: '€ 20' },
+        { id: '2', name: 'Piatella', price: '€ 20' }
+      ];
+      return NextResponse.json({ products });
     }
 
     const orders = (await redis.get(ORDERS_KEY)) || [];
@@ -35,6 +45,11 @@ export async function POST(request) {
       const updated = [body.order, ...orders];
       await redis.set(ORDERS_KEY, updated);
       return NextResponse.json({ success: true, orders: updated });
+    }
+
+    if (body.type === 'products') {
+      await redis.set(PRODUCTS_KEY, body.products);
+      return NextResponse.json({ success: true, products: body.products });
     }
 
     if (body.type === 'message') {

@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import { Settings, MessageSquare, ArrowLeft, Send, Sparkles, ShoppingBag, PlusCircle, ShieldCheck, Sun, Moon, Palette, Share2, Check, Smartphone, Chrome, Compass, Download, PlusSquare, Link2 } from 'lucide-react';
 
-
 const PALETTES = [
   { id: 'gold', name: 'Oro Imperiale', hex: '#C5A059', soft: 'rgba(197, 160, 89, 0.15)', border: 'rgba(197, 160, 89, 0.35)', glow: 'rgba(197, 160, 89, 0.3)' },
   { id: 'emerald', name: 'Smeraldo Reale', hex: '#10B981', soft: 'rgba(16, 185, 129, 0.15)', border: 'rgba(16, 185, 129, 0.35)', glow: 'rgba(16, 185, 129, 0.3)' },
@@ -34,10 +33,7 @@ function SplashScreen({ subtitle = "LUXURY PLATFORM" }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-[#060608] flex flex-col items-center justify-center overflow-hidden select-none">
-      <div
-        className="absolute w-[520px] h-[520px] rounded-full blur-[110px] opacity-25 animate-pulse"
-        style={{ backgroundColor: 'var(--accent)' }}
-      />
+      <div className="absolute w-[520px] h-[520px] rounded-full blur-[110px] opacity-25 animate-pulse" style={{ backgroundColor: 'var(--accent)' }} />
       <div className="absolute inset-0 pointer-events-none">
         <span className="absolute top-1/4 left-1/4 w-1.5 h-1.5 rounded-full bg-white/40 animate-[particleFloat_4s_infinite]" />
         <span className="absolute top-1/3 right-1/4 w-2 h-2 rounded-full animate-[particleFloat_5s_infinite]" style={{ backgroundColor: 'var(--accent)' }} />
@@ -46,22 +42,10 @@ function SplashScreen({ subtitle = "LUXURY PLATFORM" }) {
       </div>
 
       <div className="relative flex items-center justify-center w-48 h-48">
-        <div
-          className="absolute inset-0 rounded-full border animate-ring-expand"
-          style={{ borderColor: 'var(--accent-border)' }}
-        />
-        <div
-          className="absolute inset-2 rounded-full border border-dashed animate-orbit"
-          style={{ borderColor: 'var(--accent)' }}
-        />
-        <div
-          className="absolute inset-6 rounded-full border border-dotted animate-orbit-rev opacity-75"
-          style={{ borderColor: 'var(--accent)' }}
-        />
-        <div
-          className="w-24 h-24 rounded-3xl bg-gradient-to-br from-white/10 to-black/90 border flex items-center justify-center shadow-2xl animate-float-slow relative overflow-hidden"
-          style={{ borderColor: 'var(--accent)', boxShadow: '0 0 40px var(--accent-glow)' }}
-        >
+        <div className="absolute inset-0 rounded-full border animate-ring-expand" style={{ borderColor: 'var(--accent-border)' }} />
+        <div className="absolute inset-2 rounded-full border border-dashed animate-orbit" style={{ borderColor: 'var(--accent)' }} />
+        <div className="absolute inset-6 rounded-full border border-dotted animate-orbit-rev opacity-75" style={{ borderColor: 'var(--accent)' }} />
+        <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-white/10 to-black/90 border flex items-center justify-center shadow-2xl animate-float-slow relative overflow-hidden" style={{ borderColor: 'var(--accent)', boxShadow: '0 0 40px var(--accent-glow)' }}>
           <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent animate-[shimmerBeam_2s_infinite]" />
           <Sparkles className="w-10 h-10" style={{ color: 'var(--accent)' }} />
         </div>
@@ -79,10 +63,7 @@ function SplashScreen({ subtitle = "LUXURY PLATFORM" }) {
 
       <div className="mt-8 w-56 flex flex-col items-center gap-2 z-10">
         <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden relative">
-          <div
-            className="h-full rounded-full transition-all duration-150 ease-out"
-            style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }}
-          />
+          <div className="h-full rounded-full transition-all duration-150 ease-out" style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }} />
         </div>
         <span className="text-[10px] font-mono tracking-widest text-[#777]">{progress}%</span>
       </div>
@@ -90,14 +71,7 @@ function SplashScreen({ subtitle = "LUXURY PLATFORM" }) {
   );
 }
 
-function SettingsSection({
-  darkMode,
-  toggleTheme,
-  activePalette,
-  onSelectPalette,
-  isManager = false,
-  defaultClientUrl = 'https://cliente-xi-three.vercel.app'
-}) {
+function SettingsSection({ darkMode, toggleTheme, activePalette, onSelectPalette, isManager = false, defaultClientUrl = 'https://cliente-xi-three.vercel.app' }) {
   const [copied, setCopied] = useState(false);
   const [platform, setPlatform] = useState('other');
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -173,7 +147,6 @@ function SettingsSection({
         <p className="text-xs text-[#888] mt-1">Personalizza tema, colori, condivisione e installazione rapida.</p>
       </div>
 
-      {/* 1. Modalità Chiara o Scura */}
       <div className="glass-panel p-6 rounded-2xl flex items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
@@ -184,15 +157,11 @@ function SettingsSection({
             <p className="text-xs text-[#888]">{darkMode ? 'Modalità Scura attiva' : 'Modalità Chiara attiva'}</p>
           </div>
         </div>
-        <button
-          onClick={toggleTheme}
-          className="btn-accent px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wider uppercase"
-        >
+        <button onClick={toggleTheme} className="btn-accent px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wider uppercase">
           {darkMode ? 'Passa a Chiara' : 'Passa a Scura'}
         </button>
       </div>
 
-      {/* 2. Scelta Palette di Colori */}
       <div className="glass-panel p-6 rounded-2xl space-y-4">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
@@ -200,7 +169,7 @@ function SettingsSection({
           </div>
           <div>
             <h3 className="font-medium text-sm">Palette Colori</h3>
-            <p className="text-xs text-[#888]">Scegli il colore principale dell&apos;interfaccia</p>
+            <p className="text-xs text-[#888]">Scegli il colore principale dell'interfaccia</p>
           </div>
         </div>
 
@@ -225,7 +194,6 @@ function SettingsSection({
         </div>
       </div>
 
-      {/* 3. Link per Condividere la Piattaforma */}
       <div className="glass-panel p-6 rounded-2xl space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -233,19 +201,12 @@ function SettingsSection({
               <Share2 className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-medium text-sm">
-                {isManager ? 'Condividi Link Piattaforma Clienti' : 'Condividi Piattaforma'}
-              </h3>
-              <p className="text-xs text-[#888]">
-                {isManager ? 'Invia questo link ai clienti per farli accedere e ordinare' : 'Invita o condividi il link di accesso rapido'}
-              </p>
+              <h3 className="font-medium text-sm">{isManager ? 'Condividi Link Piattaforma Clienti' : 'Condividi Piattaforma'}</h3>
+              <p className="text-xs text-[#888]">{isManager ? 'Invia questo link ai clienti per farli accedere e ordinare' : 'Invita o condividi il link di accesso rapido'}</p>
             </div>
           </div>
 
-          <button
-            onClick={handleShare}
-            className="btn-accent px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wider flex items-center gap-2 shrink-0"
-          >
+          <button onClick={handleShare} className="btn-accent px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wider flex items-center gap-2 shrink-0">
             {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
             <span>{copied ? 'COPIATO!' : 'CONDIVIDI'}</span>
           </button>
@@ -253,24 +214,17 @@ function SettingsSection({
 
         <div className="flex items-center gap-2 bg-black/25 border border-white/10 rounded-xl px-3.5 py-2.5">
           <Link2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-          <input
-            type="text"
-            value={shareLink}
-            readOnly={!isManager}
-            onChange={(e) => handleClientUrlChange(e.target.value)}
-            className="bg-transparent text-xs w-full outline-none text-[#ccc]"
-          />
+          <input type="text" value={shareLink} readOnly={!isManager} onChange={(e) => handleClientUrlChange(e.target.value)} className="bg-transparent text-xs w-full outline-none text-[#ccc]" />
         </div>
       </div>
 
-      {/* 4. Installazione App nella Home */}
       <div className="glass-panel p-6 rounded-2xl space-y-4">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
             <Smartphone className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="font-medium text-sm">Metti l&apos;App nella Home</h3>
+            <h3 className="font-medium text-sm">Metti l'App nella Home</h3>
             <p className="text-xs text-[#888]">Installa come applicazione sullo sfondo del telefono</p>
           </div>
         </div>
@@ -283,13 +237,8 @@ function SettingsSection({
               </span>
               {platform === 'android' && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Rilevato</span>}
             </div>
-            <p className="text-[11px] text-[#aaa] leading-relaxed">
-              Collegato a Chrome per installare l&apos;app e metterla direttamente nella schermata Home sullo sfondo.
-            </p>
-            <button
-              onClick={handleAndroidInstall}
-              className="btn-accent w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2"
-            >
+            <p className="text-[11px] text-[#aaa] leading-relaxed">Collegato a Chrome per installare l'app e metterla direttamente nella schermata Home sullo sfondo.</p>
+            <button onClick={handleAndroidInstall} className="btn-accent w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2">
               <Download className="w-4 h-4" />
               <span>INSTALLA CON CHROME</span>
             </button>
@@ -302,13 +251,8 @@ function SettingsSection({
               </span>
               {platform === 'ios' && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Rilevato</span>}
             </div>
-            <p className="text-[11px] text-[#aaa] leading-relaxed">
-              Collegato a Safari per aggiungere l&apos;applicazione sulla schermata Home del tuo iPhone.
-            </p>
-            <button
-              onClick={handleSafariAddToHome}
-              className="btn-accent w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2"
-            >
+            <p className="text-[11px] text-[#aaa] leading-relaxed">Collegato a Safari per aggiungere l'applicazione sulla schermata Home del tuo iPhone.</p>
+            <button onClick={handleSafariAddToHome} className="btn-accent w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2">
               <PlusSquare className="w-4 h-4" />
               <span>AGGIUNGI A HOME (SAFARI)</span>
             </button>
@@ -318,7 +262,6 @@ function SettingsSection({
     </div>
   );
 }
-
 
 export default function ClienteApp() {
   const [splash, setSplash] = useState(true);
