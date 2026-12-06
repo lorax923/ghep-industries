@@ -2,16 +2,19 @@ import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import ProductCard from "./ProductCard";
 import { api } from "./api";
+import { load, save } from "./fmt";
 
-const container = { hidden: {}, show: { transition: { staggerChildren: 0.09 } } };
+const container = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
 
 export default function Menu({ nome, onAggiungi }) {
-  const [prodotti, setProdotti] = useState(null);
+  const [prodotti, setProdotti] = useState(() => load("ghep-menu-cache", null));
   const [errore, setErrore] = useState(null);
 
   useEffect(() => {
     let vivo = true;
-    api("/api/products").then((d) => vivo && setProdotti(d)).catch((e) => vivo && setErrore(e.message));
+    api("/api/products")
+      .then((d) => { if (vivo) { setProdotti(d); save("ghep-menu-cache", d); setErrore(null); } })
+      .catch((e) => { if (vivo) setErrore(e.message); });
     return () => { vivo = false; };
   }, []);
 
@@ -19,9 +22,9 @@ export default function Menu({ nome, onAggiungi }) {
     <section>
       <div className="titolo">
         <h2>Menu</h2>
-        <p>Benvenuto, {nome}. Scegli prodotto, tipo e grammatura.</p>
+        <p>Benvenuto, {nome}. Scegli il prodotto e l'importo.</p>
       </div>
-      {errore && <p className="err">{errore}</p>}
+      {errore && !prodotti && <p className="err">{errore}</p>}
       {!prodotti && !errore && <div className="grid">{[1, 2, 3].map((i) => <div key={i} className="skeleton" />)}</div>}
       {prodotti && prodotti.length === 0 && <p className="vuoto">Nessun prodotto disponibile al momento.</p>}
       {prodotti && prodotti.length > 0 && (

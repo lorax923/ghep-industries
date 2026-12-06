@@ -2,15 +2,19 @@ const express = require("express");
 const cors = require("cors");
 const crypto = require("crypto");
 const { Redis } = require("@upstash/redis");
+let webpush = null;
+try { webpush = require("web-push"); } catch (e) { /* notifiche push disattivate */ }
 const SEED = require("../seed");
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "3mb" }));
 
-const ADMIN_KEY = process.env.ADMIN_KEY || "ghep-admin";
+// ---------- CONFIGURAZIONE ----------
+const ADMIN_KEY = process.env.ADMIN_KEY || "1010";
 const PRODUCTS_RESET_DAILY = process.env.PRODUCTS_RESET_DAILY === "true";
-const TTL = 60 * 60 * 36; // i dati giornalieri scadono comunque dopo 36 ore
+const ORDERS_RESET_DAILY = process.env.ORDERS_RESET_DAILY !== "false"; // false = ordini e chat restano
+const DAY_TTL = 60 * 60 * 36;
 const STATI = ["in attesa", "confermato", "in preparazione", "pronto", "consegnato", "annullato"];
 
 // ---------- STORAGE (Redis su Vercel, memoria in locale) ----------
@@ -20,15 +24,9 @@ const redis = url && token ? new Redis({ url, token }) : null;
 const mem = new Map();
 
 const store = {
-  async hset(k, f, v, ttl = TTL) {
-    if (redis) {
-      await redis.hset(k, { [f]: v });
-      if (ttl) await redis.expire(k, ttl);
-    } else {
-      const h = mem.get(k) || {};
-      h[f] = v;
-      mem.set(k, h);
-    }
+  async hset(k, f, v, ttl = 0) {
+    if (redis) { await redis.hset(k, { [f]: v }); if (ttl) await redis.expire(k, ttl); }
+    else { const h = mem.get(k) || {}; h[f] = v; mem.set(k, h); }
   },
   async hget(k, f) {
     if (redis) return await redis.hget(k, f);
@@ -42,29 +40,24 @@ const store = {
     if (redis) await redis.hdel(k, f);
     else { const h = mem.get(k); if (h) delete h[f]; }
   },
-  async del(k) {
-    if (redis) await redis.del(k);
-    else mem.delete(k);
+  async del(k) { if (redis) await redis.del(k); else mem.delete(k); },
+  async incr(k, ttl = 0) {
+    if (redis) { const n = await redis.incr(k); if (n === 1 && ttl) await redis.expire(k, ttl); return n; }
+    const n = (mem.get(k) || 0) + 1; mem.set(k, n); return n;
   },
-  async incr(k) {
-    if (redis) {
-      const n = await redis.incr(k);
-      if (n === 1) await redis.expire(k, TTL);
-      return n;
-    }
-    const n = (mem.get(k) || 0) + 1;
-    mem.set(k, n);
-    return n;
+  async rpush(k, v, ttl = 0) {
+    if (redis) { const n = await redis.rpush(k, v); if (ttl) await redis.expire(k, ttl); return n; }
+    const l = mem.get(k) || []; l.push(v); mem.set(k, l); return l.length;
   },
-  async rpush(k, v) {
-    if (redis) { await redis.rpush(k, v); await redis.expire(k, TTL); }
-    else { const l = mem.get(k) || []; l.push(v); mem.set(k, l); }
+  async lrange(k, from = 0) {
+    if (redis) return (await redis.lrange(k, from, -1)) || [];
+    return (mem.get(k) || []).slice(from);
   },
-  async lrange(k) {
-    if (redis) return (await redis.lrange(k, 0, -1)) || [];
-    return mem.get(k) || [];
+  async llen(k) {
+    if (redis) return await redis.llen(k);
+    return (mem.get(k) || []).length;
   },
-  async set(k, v, ttl = TTL) {
+  async set(k, v, ttl = 0) {
     if (redis) await (ttl ? redis.set(k, v, { ex: ttl }) : redis.set(k, v));
     else mem.set(k, v);
   },
@@ -74,14 +67,41 @@ const store = {
   },
 };
 
-// ---------- CHIAVI: tutto ciò che è "del giorno" contiene la data (ora italiana) ----------
+// ---------- CHIAVI ----------
 const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
-const kOrders = () => `ghep:${day()}:orders`;
-const kCounter = () => `ghep:${day()}:counter`;
-const kChat = (id) => `ghep:${day()}:chat:${id}`;
-const kClient = (t) => `ghep:${day()}:client:${t}`;
+const oPrefix = () => (ORDERS_RESET_DAILY ? `ghep:${day()}` : "ghep");
+const oTTL = ORDERS_RESET_DAILY ? DAY_TTL : 0;
+const kOrders = () => `${oPrefix()}:orders`;
+const kCounter = () => `${oPrefix()}:counter`;
+const kChat = (id) => `${oPrefix()}:chat:${id}`;
 const kProd = () => (PRODUCTS_RESET_DAILY ? `ghep:${day()}:products` : "ghep:products");
-const pTTL = () => (PRODUCTS_RESET_DAILY ? TTL : 0);
+const pTTL = () => (PRODUCTS_RESET_DAILY ? DAY_TTL : 0);
+const K_CLIENTS = "ghep:clients"; // permanente: dispositivi/clienti registrati
+const K_NAMES = "ghep:names";     // permanente: nome -> id cliente
+const K_PUSH = "ghep:push";       // permanente: dispositivi del gestore per le notifiche
+
+// ---------- NOTIFICHE PUSH ----------
+const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY;
+const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY;
+const pushOn = !!(webpush && VAPID_PUBLIC && VAPID_PRIVATE);
+if (pushOn) webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@ghep420.com", VAPID_PUBLIC, VAPID_PRIVATE);
+
+const subId = (endpoint) => crypto.createHash("sha1").update(endpoint).digest("hex");
+
+async function notifyGestore(payload) {
+  if (!pushOn) return;
+  try {
+    const subs = await store.hgetall(K_PUSH);
+    const body = JSON.stringify(payload);
+    await Promise.race([
+      Promise.allSettled(Object.entries(subs).map(async ([id, sub]) => {
+        try { await webpush.sendNotification(sub, body, { TTL: 3600, urgency: "high" }); }
+        catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) await store.hdel(K_PUSH, id); }
+      })),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+  } catch (e) { console.error("push", e); }
+}
 
 // ---------- HELPER ----------
 const wrap = (fn) => (req, res, next) =>
@@ -90,15 +110,15 @@ const wrap = (fn) => (req, res, next) =>
     res.status(500).json({ errore: "Errore interno del server" });
   });
 
-const validImg = (s) =>
-  typeof s === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(s) && s.length < 600000;
+const validImg = (s) => typeof s === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(s) && s.length < 600000;
+const normName = (s) => String(s).trim().toLowerCase().replace(/\s+/g, " ");
 
 const requireAdmin = (req, res, next) =>
   req.get("x-admin-key") === ADMIN_KEY ? next() : res.status(401).json({ errore: "Non autorizzato" });
 
 const requireClient = wrap(async (req, res, next) => {
   const t = req.get("x-client-token");
-  const c = t ? await store.get(kClient(t)) : null;
+  const c = t ? await store.hget(K_CLIENTS, t) : null;
   if (!c) return res.status(401).json({ errore: "Sessione scaduta" });
   req.client = { id: t, nome: c.nome };
   next();
@@ -116,31 +136,54 @@ async function getProducts() {
   return Object.values(all).sort((a, b) => a.ordine - b.ordine);
 }
 
-const pulisciProdotto = (b, id) => ({
-  id,
-  nome: String(b.nome || "").trim().slice(0, 80),
-  descrizione: String(b.descrizione || "").trim().slice(0, 400),
-  immagine: validImg(b.immagine) ? b.immagine : "",
-  disponibile: b.disponibile !== false,
-  tipi: (Array.isArray(b.tipi) ? b.tipi : []).map((s) => String(s).trim().slice(0, 40)).filter(Boolean).slice(0, 20),
-  grammature: (Array.isArray(b.grammature) ? b.grammature : [])
-    .map((g) => ({ label: String((g && g.label) || "").trim().slice(0, 30), prezzo: Math.max(0, Number(g && g.prezzo) || 0) }))
-    .filter((g) => g.label)
-    .slice(0, 20),
-  ordine: Number(b.ordine) || Date.now(),
-});
+const pulisciProdotto = (b, id) => {
+  const visti = new Set();
+  const grammature = [];
+  for (const g of Array.isArray(b.grammature) ? b.grammature : []) {
+    const prezzo = Math.max(0, Math.round((Number(g && g.prezzo) || 0) * 100) / 100);
+    const label = String((g && g.label) || "").trim().slice(0, 30) || (prezzo > 0 ? `€ ${prezzo}` : "");
+    if (!label || visti.has(label)) continue;
+    visti.add(label);
+    grammature.push({ label, prezzo });
+  }
+  grammature.sort((a, b2) => a.prezzo - b2.prezzo);
+  return {
+    id,
+    nome: String(b.nome || "").trim().slice(0, 80),
+    descrizione: String(b.descrizione || "").trim().slice(0, 400),
+    immagine: validImg(b.immagine) ? b.immagine : "",
+    disponibile: b.disponibile !== false,
+    tipi: (Array.isArray(b.tipi) ? b.tipi : []).map((s) => String(s).trim().slice(0, 40)).filter(Boolean).slice(0, 20),
+    grammature: grammature.slice(0, 30),
+    ordine: Number(b.ordine) || Date.now(),
+  };
+};
 
-// ---------- PUBBLICHE / CLIENTE ----------
+// ---------- PUBBLICHE ----------
 app.get("/api/health", (req, res) =>
-  res.json({ status: "OK", azienda: "GHEP Industries", storage: redis ? "redis" : "memoria", giorno: day() })
+  res.json({ status: "OK", azienda: "GHEP 420", storage: redis ? "redis" : "memoria", push: pushOn, giorno: day(), ordiniGiornalieri: ORDERS_RESET_DAILY })
 );
 
+// ---------- CLIENTE ----------
+// Accesso col solo nome. Il dispositivo si ricorda del token; se arriva da un telefono nuovo
+// con lo stesso nome, ritrova i suoi dati.
 app.post("/api/login", wrap(async (req, res) => {
-  const nome = String((req.body && req.body.nome) || "").trim().slice(0, 40);
+  const nome = String((req.body && req.body.nome) || "").trim().replace(/\s+/g, " ").slice(0, 40);
   if (nome.length < 2) return res.status(400).json({ errore: "Inserisci il tuo nome (almeno 2 caratteri)." });
-  const t = crypto.randomBytes(16).toString("hex");
-  await store.set(kClient(t), { nome });
-  res.json({ token: t, nome });
+  const key = normName(nome);
+  const tok = String((req.body && req.body.token) || "");
+
+  let id = null;
+  if (tok) {
+    const c = await store.hget(K_CLIENTS, tok);
+    if (c && normName(c.nome) === key) id = tok;
+  }
+  if (!id) id = (await store.hget(K_NAMES, key)) || crypto.randomBytes(16).toString("hex");
+
+  const esistente = await store.hget(K_CLIENTS, id);
+  await store.hset(K_CLIENTS, id, { nome, creato: (esistente && esistente.creato) || new Date().toISOString(), ultimoAccesso: new Date().toISOString() });
+  await store.hset(K_NAMES, key, id);
+  res.json({ token: id, nome });
 }));
 
 app.get("/api/products", requireClient, wrap(async (req, res) => {
@@ -160,17 +203,15 @@ app.post("/api/orders", requireClient, wrap(async (req, res) => {
     const tipo = String(r.tipo || "");
     if (p.tipi.length ? !p.tipi.includes(tipo) : tipo !== "")
       return res.status(400).json({ errore: `Tipo non valido per ${p.nome}.` });
-    const g = p.grammature.length
-      ? p.grammature.find((x) => x.label === String(r.grammatura || ""))
-      : { label: "", prezzo: 0 };
-    if (!g) return res.status(400).json({ errore: `Grammatura non valida per ${p.nome}.` });
+    const g = p.grammature.length ? p.grammature.find((x) => x.label === String(r.grammatura || "")) : { label: "", prezzo: 0 };
+    if (!g) return res.status(400).json({ errore: `Opzione non valida per ${p.nome}.` });
     const quantita = Number(r.quantita);
     if (!Number.isInteger(quantita) || quantita < 1 || quantita > 999)
       return res.status(400).json({ errore: `Quantità non valida per ${p.nome}.` });
     out.push({ productId: p.id, nome: p.nome, tipo, grammatura: g.label, quantita, prezzo: g.prezzo });
   }
 
-  const n = await store.incr(kCounter());
+  const n = await store.incr(kCounter(), oTTL);
   const ordine = {
     id: `GH-${String(n).padStart(3, "0")}`,
     clienteId: req.client.id,
@@ -183,7 +224,12 @@ app.post("/api/orders", requireClient, wrap(async (req, res) => {
     nonLettiGestore: 0,
     nonLettiCliente: 0,
   };
-  await store.hset(kOrders(), ordine.id, ordine);
+  await store.hset(kOrders(), ordine.id, ordine, oTTL);
+  await notifyGestore({
+    title: `Nuovo ordine ${ordine.id}`,
+    body: `${ordine.cliente} · ${out.reduce((s, r) => s + r.quantita, 0)} articoli${ordine.totale > 0 ? ` · € ${ordine.totale}` : ""}`,
+    tag: `ordine-${ordine.id}`,
+  });
   res.status(201).json(ordine);
 }));
 
@@ -193,13 +239,17 @@ app.get("/api/orders/mine", requireClient, wrap(async (req, res) => {
 }));
 
 // ---------- CHAT (condivisa) ----------
+// GET ...?since=N restituisce solo i messaggi dal N-esimo in poi (leggero e veloce).
 const chatGet = (ruolo) => async (req, res) => {
   const o = await store.hget(kOrders(), req.params.id);
   if (!o || (ruolo === "cliente" && o.clienteId !== req.client.id))
     return res.status(404).json({ errore: "Ordine non trovato." });
+  const since = Math.max(0, parseInt(req.query.since, 10) || 0);
+  const msgs = await store.lrange(kChat(o.id), since);
+  const total = msgs.length === 0 && since > 0 ? await store.llen(kChat(o.id)) : since + msgs.length;
   const campo = ruolo === "cliente" ? "nonLettiCliente" : "nonLettiGestore";
-  if (o[campo] > 0) { o[campo] = 0; await store.hset(kOrders(), o.id, o); }
-  res.json(await store.lrange(kChat(o.id)));
+  if (o[campo] > 0) { o[campo] = 0; await store.hset(kOrders(), o.id, o, oTTL); }
+  res.json({ msgs, total });
 };
 
 const chatPost = (ruolo) => async (req, res) => {
@@ -211,25 +261,29 @@ const chatPost = (ruolo) => async (req, res) => {
   if (!testo && !immagine) return res.status(400).json({ errore: "Messaggio vuoto." });
 
   const m = { id: crypto.randomBytes(6).toString("hex"), da: ruolo, testo, immagine, ts: new Date().toISOString() };
-  await store.rpush(kChat(o.id), m);
+  const total = await store.rpush(kChat(o.id), m, oTTL);
   const campo = ruolo === "cliente" ? "nonLettiGestore" : "nonLettiCliente";
   o[campo] = (o[campo] || 0) + 1;
-  await store.hset(kOrders(), o.id, o);
-  res.status(201).json(m);
+  await store.hset(kOrders(), o.id, o, oTTL);
+  if (ruolo === "cliente")
+    await notifyGestore({ title: `${o.cliente} · ${o.id}`, body: testo || "Ha inviato una foto", tag: `chat-${o.id}` });
+  res.status(201).json({ msg: m, total });
 };
 
 app.get("/api/orders/:id/chat", requireClient, wrap(chatGet("cliente")));
 app.post("/api/orders/:id/chat", requireClient, wrap(chatPost("cliente")));
 
 // ---------- GESTORE ----------
-app.post("/api/gestore/login", requireAdmin, (req, res) => res.json({ ok: true }));
+app.post("/api/gestore/login", requireAdmin, (req, res) =>
+  res.json({ ok: true, storage: redis ? "redis" : "memoria", push: pushOn })
+);
 
 app.get("/api/gestore/products", requireAdmin, wrap(async (req, res) => res.json(await getProducts())));
 
 app.post("/api/gestore/products", requireAdmin, wrap(async (req, res) => {
   await getProducts();
   const p = pulisciProdotto(req.body || {}, "p" + Date.now().toString(36));
-  if (!p.nome) return res.status(400).json({ errore: "Il nome è obbligatorio." });
+  if (!p.nome) return res.status(400).json({ errore: "Scrivi il nome del prodotto." });
   await store.hset(kProd(), p.id, p, pTTL());
   res.status(201).json(p);
 }));
@@ -237,8 +291,8 @@ app.post("/api/gestore/products", requireAdmin, wrap(async (req, res) => {
 app.put("/api/gestore/products/:id", requireAdmin, wrap(async (req, res) => {
   const esistente = await store.hget(kProd(), req.params.id);
   if (!esistente) return res.status(404).json({ errore: "Prodotto non trovato." });
-  const p = pulisciProdotto({ ...req.body, ordine: esistente.ordine }, req.params.id);
-  if (!p.nome) return res.status(400).json({ errore: "Il nome è obbligatorio." });
+  const p = pulisciProdotto({ ...esistente, ...req.body, ordine: esistente.ordine }, req.params.id);
+  if (!p.nome) return res.status(400).json({ errore: "Scrivi il nome del prodotto." });
   await store.hset(kProd(), p.id, p, pTTL());
   res.json(p);
 }));
@@ -266,16 +320,38 @@ app.patch("/api/gestore/orders/:id", requireAdmin, wrap(async (req, res) => {
   const o = await store.hget(kOrders(), req.params.id);
   if (!o) return res.status(404).json({ errore: "Ordine non trovato." });
   o.stato = stato;
-  await store.hset(kOrders(), o.id, o);
+  await store.hset(kOrders(), o.id, o, oTTL);
   res.json(o);
 }));
 
 app.get("/api/gestore/orders/:id/chat", requireAdmin, wrap(chatGet("gestore")));
 app.post("/api/gestore/orders/:id/chat", requireAdmin, wrap(chatPost("gestore")));
 
+// ---------- NOTIFICHE DEL GESTORE ----------
+app.get("/api/gestore/push-key", requireAdmin, (req, res) => res.json({ key: pushOn ? VAPID_PUBLIC : null }));
+
+app.post("/api/gestore/push/subscribe", requireAdmin, wrap(async (req, res) => {
+  const sub = req.body && req.body.subscription;
+  if (!sub || !sub.endpoint || !sub.keys) return res.status(400).json({ errore: "Sottoscrizione non valida." });
+  await store.hset(K_PUSH, subId(sub.endpoint), sub);
+  res.json({ ok: true });
+}));
+
+app.post("/api/gestore/push/unsubscribe", requireAdmin, wrap(async (req, res) => {
+  const ep = req.body && req.body.endpoint;
+  if (ep) await store.hdel(K_PUSH, subId(ep));
+  res.json({ ok: true });
+}));
+
+app.post("/api/gestore/push/test", requireAdmin, wrap(async (req, res) => {
+  if (!pushOn) return res.status(400).json({ errore: "Notifiche non configurate sul server (mancano le chiavi VAPID)." });
+  await notifyGestore({ title: "GHEP 420", body: "Le notifiche funzionano. Riceverai un avviso per ogni nuovo ordine.", tag: "test" });
+  res.json({ ok: true });
+}));
+
 module.exports = app;
 
 if (require.main === module) {
   const PORT = process.env.PORT || 5001;
-  app.listen(PORT, () => console.log(`GHEP API su http://localhost:${PORT}`));
+  app.listen(PORT, () => console.log(`GHEP 420 API su http://localhost:${PORT}`));
 }

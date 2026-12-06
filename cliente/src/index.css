@@ -8,7 +8,7 @@ input, textarea { font-family: inherit; font-size: 1rem; }
 /* Header */
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 32px; background: rgba(23,23,26,.97); color: #fff; flex-wrap: wrap; }
 .brand { font-family: "Cormorant Garamond", Georgia, serif; font-size: 1.6rem; letter-spacing: .2em; font-weight: 700; line-height: 1; }
-.brand small { display: block; color: var(--gold2); font-family: Inter, sans-serif; font-weight: 500; letter-spacing: .38em; font-size: .6rem; margin-top: 4px; }
+
 .nav { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .nav button { position: relative; background: none; border: none; color: #cfc8b8; padding: 10px 14px; font-weight: 500; font-size: .88rem; letter-spacing: .05em; }
 .nav button.on { color: #fff; }
@@ -112,3 +112,20 @@ input:focus, textarea:focus { outline: 2px solid var(--gold2); border-color: tra
 
 @media (max-width: 640px) { .top { padding: 12px 16px; } main { padding: 28px 16px 70px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ===== GHEP 420 v2 ===== */
+.brand .g { color: var(--gold2); font-weight: 600; letter-spacing: .12em; }
+.login .brand .g { color: var(--gold); }
+.bolla.pending { opacity: .6; }
+.chip small { font-size: .75rem; }
+
+/* Animazione di entrata */
+.splash { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #0c0c0e; overflow: hidden; cursor: pointer; }
+.splash::before { content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; background: radial-gradient(circle, rgba(201,168,92,.18), transparent 62%); animation: breathe 4.2s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.18); opacity: .65; } }
+.splash-in { position: relative; text-align: center; padding: 0 20px; }
+.splash-word { display: flex; justify-content: center; gap: .12em; font-family: "Cormorant Garamond", Georgia, serif; font-weight: 700; font-size: clamp(3.6rem, 16vw, 7.5rem); letter-spacing: .1em; color: #f3ede0; line-height: 1; }
+.splash-420 { margin-top: 10px; font-family: Inter, sans-serif; font-weight: 300; font-size: clamp(1.3rem, 6vw, 2.2rem); letter-spacing: .85em; margin-right: -.85em; background: linear-gradient(90deg, #8f7036, #f1dc9b, #c9a85c, #8f7036); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sheen 2.6s linear infinite; }
+@keyframes sheen { to { background-position: -200% 0; } }
+.splash-line { height: 1px; width: min(280px, 62vw); margin: 24px auto 0; background: linear-gradient(90deg, transparent, #c9a85c, transparent); }
+.splash-sub { margin: 16px 0 0; font-size: .68rem; letter-spacing: .45em; text-transform: uppercase; color: #8d877a; }

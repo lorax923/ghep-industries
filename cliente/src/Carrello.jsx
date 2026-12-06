@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "./api";
+import { eur } from "./fmt";
 
 function Spunta() {
   return (
@@ -11,7 +12,7 @@ function Spunta() {
   );
 }
 
-export default function Carrello({ aperto, onChiudi, carrello, onCambia, onSvuota, onVaiOrdini, onSessioneScaduta }) {
+export default function Carrello({ aperto, onChiudi, carrello, onCambia, onSvuota, onOrdineInviato, onVaiOrdini, onSessioneScaduta }) {
   const [note, setNote] = useState("");
   const [invio, setInvio] = useState(false);
   const [errore, setErrore] = useState(null);
@@ -38,6 +39,7 @@ export default function Carrello({ aperto, onChiudi, carrello, onCambia, onSvuot
       setConfermato(o);
       setNote("");
       onSvuota();
+      onOrdineInviato(o);
     } catch (e) {
       if (e.status === 401) onSessioneScaduta();
       else setErrore(e.message);
@@ -51,7 +53,7 @@ export default function Carrello({ aperto, onChiudi, carrello, onCambia, onSvuot
       {aperto && (
         <>
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={chiudi} />
-          <motion.aside className="drawer" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 280, damping: 32 }}>
+          <motion.aside className="drawer" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 300, damping: 34 }}>
             <div className="drawer-head">
               <h2>Il tuo ordine</h2>
               <button className="close" onClick={chiudi} aria-label="Chiudi">×</button>
@@ -77,7 +79,7 @@ export default function Carrello({ aperto, onChiudi, carrello, onCambia, onSvuot
                         <div>
                           <strong>{r.product.nome}</strong>
                           <small>{[r.tipo, r.grammatura.label].filter(Boolean).join(" · ") || "—"}</small>
-                          {r.grammatura.prezzo > 0 && <small>€ {(r.grammatura.prezzo * r.quantita).toFixed(2)}</small>}
+                          {r.grammatura.prezzo > 0 && <small>{eur(r.grammatura.prezzo * r.quantita)}</small>}
                         </div>
                         <div className="qty">
                           <button onClick={() => onCambia(r.key, -1)}>−</button>
@@ -93,7 +95,7 @@ export default function Carrello({ aperto, onChiudi, carrello, onCambia, onSvuot
                   </div>
                 </div>
                 <div className="drawer-foot">
-                  {totale > 0 && <div className="totale"><span>Totale</span><span>€ {totale.toFixed(2)}</span></div>}
+                  {totale > 0 && <div className="totale"><span>Totale</span><span>{eur(totale)}</span></div>}
                   {errore && <p className="err">{errore}</p>}
                   <motion.button className="btn gold" disabled={invio} onClick={invia} whileTap={{ scale: 0.97 }}>
                     {invio ? "Invio in corso…" : "Invia ordine"}

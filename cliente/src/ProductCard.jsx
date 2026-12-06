@@ -1,20 +1,21 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
+import { eur, pulisci } from "./fmt";
 
 const item = { hidden: { opacity: 0, y: 36 }, show: { opacity: 1, y: 0, transition: { duration: 0.5 } } };
 
 export default function ProductCard({ product, onAggiungi }) {
   const senzaTipi = product.tipi.length === 0;
-  const senzaGram = product.grammature.length === 0;
+  const senzaOpz = product.grammature.length === 0;
   const [tipo, setTipo] = useState(product.tipi.length === 1 ? product.tipi[0] : "");
-  const [gram, setGram] = useState(product.grammature.length === 1 ? product.grammature[0] : null);
+  const [opz, setOpz] = useState(product.grammature.length === 1 ? product.grammature[0] : null);
   const [q, setQ] = useState(1);
   const [fatto, setFatto] = useState(false);
 
-  const pronto = (senzaTipi || tipo) && (senzaGram || gram);
+  const pronto = (senzaTipi || tipo) && (senzaOpz || opz);
 
   const aggiungi = () => {
-    onAggiungi(product, senzaTipi ? "" : tipo, senzaGram ? { label: "", prezzo: 0 } : gram, q);
+    onAggiungi({ id: product.id, nome: pulisci(product.nome) }, senzaTipi ? "" : tipo, senzaOpz ? { label: "", prezzo: 0 } : opz, q);
     setFatto(true);
     setQ(1);
     setTimeout(() => setFatto(false), 1200);
@@ -23,10 +24,10 @@ export default function ProductCard({ product, onAggiungi }) {
   return (
     <motion.article className="card" variants={item}>
       <div className="foto">
-        {product.immagine ? <img src={product.immagine} alt={product.nome} /> : <span className="ph">G</span>}
+        {product.immagine ? <img src={product.immagine} alt={pulisci(product.nome)} /> : <span className="ph">G</span>}
       </div>
       <div className="corpo">
-        <h3>{product.nome}</h3>
+        <h3>{pulisci(product.nome)}</h3>
         {product.descrizione && <p className="desc">{product.descrizione}</p>}
 
         {!senzaTipi && (
@@ -40,13 +41,14 @@ export default function ProductCard({ product, onAggiungi }) {
           </div>
         )}
 
-        {!senzaGram && (
+        {!senzaOpz && (
           <div>
-            <div className="lbl">Grammatura</div>
+            <div className="lbl">Importo</div>
             <div className="chips">
               {product.grammature.map((g) => (
-                <button key={g.label} className={`chip ${gram && gram.label === g.label ? "on" : ""}`} onClick={() => setGram(g)}>
-                  {g.label}{g.prezzo > 0 && <small>€ {g.prezzo.toFixed(2)}</small>}
+                <button key={g.label} className={`chip ${opz && opz.label === g.label ? "on" : ""}`} onClick={() => setOpz(g)}>
+                  {g.label}
+                  {g.prezzo > 0 && !g.label.startsWith("€") && <small>{eur(g.prezzo)}</small>}
                 </button>
               ))}
             </div>
@@ -60,7 +62,7 @@ export default function ProductCard({ product, onAggiungi }) {
             <button onClick={() => setQ(Math.min(999, q + 1))}>+</button>
           </div>
           <motion.button className="btn" disabled={!pronto} onClick={aggiungi} whileTap={{ scale: 0.96 }}>
-            {fatto ? "Aggiunto ✓" : pronto ? "Aggiungi" : "Seleziona le opzioni"}
+            {fatto ? "Aggiunto ✓" : pronto ? "Aggiungi" : "Scegli le opzioni"}
           </motion.button>
         </div>
       </div>
