@@ -1,3 +1,10 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Sparkles, ShieldCheck, Moon, Sun, Palette, Share2, Link2, 
+  Smartphone, Chrome, Compass, Download, PlusSquare, ShoppingBag, 
+  PlusCircle, MessageSquare, ArrowLeft, Send, PackageCheck, 
+  Edit3, Trash2, Plus, Check 
+} from 'lucide-react';
 
 const PALETTES = [
   { id: 'gold', name: 'Oro Imperiale', hex: '#C5A059', soft: 'rgba(197, 160, 89, 0.15)', border: 'rgba(197, 160, 89, 0.35)', glow: 'rgba(197, 160, 89, 0.3)' },

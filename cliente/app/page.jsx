@@ -1,3 +1,10 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Sparkles, ShieldCheck, Moon, Sun, Palette, Share2, Link2, 
+  Smartphone, Chrome, Compass, Download, PlusSquare, ShoppingBag, 
+  PlusCircle, MessageSquare, ArrowLeft, Send, PackageCheck, 
+  Edit3, Trash2, Plus, Check 
+} from 'lucide-react';
 
 const PALETTES = [
   { id: 'gold', name: 'Oro Imperiale', hex: '#C5A059', soft: 'rgba(197, 160, 89, 0.15)', border: 'rgba(197, 160, 89, 0.35)', glow: 'rgba(197, 160, 89, 0.3)' },
@@ -276,13 +283,13 @@ export default function ClienteApp() {
   ]);
   const [newMsg, setNewMsg] = useState('');
 
-  // Catalogo prodotti scaricato da Redis / API con foto
+  // Catalogo prodotti
   const [products, setProducts] = useState([
     { id: '1', name: 'Purple', price: '€ 20', image: 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80' },
     { id: '2', name: 'Piatella', price: '€ 20', image: 'https://images.unsplash.com/photo-1603565816030-6b384e95d510?auto=format&fit=crop&w=400&q=80' }
   ]);
 
-  // Selezioni per il nuovo ordine
+  // Selezioni nuovo ordine
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedAmount, setSelectedAmount] = useState(20);
   const amounts = [5, 10, 15, 20, 30, 40, 50, 100];
@@ -298,7 +305,6 @@ export default function ClienteApp() {
     setActivePalette(savedPal);
     applyPalette(savedPal);
 
-    // Carica prodotti
     fetch('/api/store?type=products')
       .then(res => res.json())
       .then(data => {
@@ -452,7 +458,7 @@ export default function ClienteApp() {
           </div>
         )}
 
-        {/* NUOVO ORDINE: CON FOTO PRODOTTI E SELEZIONE IMPORTO 5, 10, 15, 20... */}
+        {/* NUOVO ORDINE: CATALOGO CON FOTO E SELEZIONE IMPORTO 5, 10, 15, 20... */}
         {activeTab === 'new' && (
           <div className="space-y-6 animate-fade-slide">
             <div>
@@ -461,7 +467,6 @@ export default function ClienteApp() {
             </div>
 
             <form onSubmit={submitOrder} className="space-y-6">
-              {/* 1. Selezione Prodotto con Foto */}
               <div className="space-y-3">
                 <label className="text-xs font-semibold tracking-wider uppercase text-[#aaa]">1. Seleziona Prodotto:</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -490,7 +495,6 @@ export default function ClienteApp() {
                 </div>
               </div>
 
-              {/* 2. Selezione Importo (5, 10, 15, 20...) */}
               <div className="space-y-3">
                 <label className="text-xs font-semibold tracking-wider uppercase text-[#aaa]">2. Scegli Importo:</label>
                 <div className="grid grid-cols-4 sm:grid-cols-8 gap-2.5">
