@@ -1,9 +1,11 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
-import { 
-  Sparkles, ShieldCheck, Moon, Sun, Palette, Share2, Link2, 
-  Smartphone, Chrome, Compass, Download, PlusSquare, ShoppingBag, 
-  PlusCircle, MessageSquare, ArrowLeft, Send, PackageCheck, 
-  Edit3, Trash2, Plus, Check 
+import {
+  Sparkles, ShieldCheck, Moon, Sun, Palette, Share2, Link2,
+  Smartphone, Chrome, Compass, Download, PlusSquare, ShoppingBag,
+  PlusCircle, MessageSquare, ArrowLeft, Send, PackageCheck,
+  Edit3, Trash2, Plus, Check
 } from 'lucide-react';
 
 const PALETTES = [
