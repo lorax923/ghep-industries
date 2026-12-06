@@ -13,15 +13,45 @@ app.use(express.json({ limit: "3mb" }));
 // ---------- CONFIGURAZIONE ----------
 const ADMIN_KEY = process.env.ADMIN_KEY || "1010";
 const PRODUCTS_RESET_DAILY = process.env.PRODUCTS_RESET_DAILY === "true";
-const ORDERS_RESET_DAILY = process.env.ORDERS_RESET_DAILY !== "false"; // false = ordini e chat restano
+const ORDERS_RESET_DAILY = process.env.ORDERS_RESET_DAILY !== "false"; // default true (reset giornaliero)
+const MSG_TTL_SEC = 24 * 60 * 60; // 24 ore esatte (86400s) per autodistruzione messaggi
 const DAY_TTL = 60 * 60 * 36;
 const STATI = ["in attesa", "confermato", "in preparazione", "pronto", "consegnato", "annullato"];
 
-// ---------- STORAGE (Redis su Vercel, memoria in locale) ----------
-const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const redis = url && token ? new Redis({ url, token }) : null;
+// ---------- STORAGE (Upstash Redis / Vercel KV) ----------
+function findRedisEnv() {
+  const urlKeys = [
+    "KV_REST_API_URL",
+    "UPSTASH_REDIS_REST_URL",
+    "REDIS_REST_API_URL",
+    ...Object.keys(process.env).filter((k) => k.endsWith("_KV_REST_API_URL") || k.endsWith("_UPSTASH_REDIS_REST_URL")),
+  ];
+  const tokenKeys = [
+    "KV_REST_API_TOKEN",
+    "UPSTASH_REDIS_REST_TOKEN",
+    "REDIS_REST_API_TOKEN",
+    ...Object.keys(process.env).filter((k) => k.endsWith("_KV_REST_API_TOKEN") || k.endsWith("_UPSTASH_REDIS_REST_TOKEN")),
+  ];
+  const url = urlKeys.map((k) => process.env[k]).find(Boolean);
+  const token = tokenKeys.map((k) => process.env[k]).find(Boolean);
+  return { url, token };
+}
+
+const { url: redisUrl, token: redisToken } = findRedisEnv();
+const isVercel = !!process.env.VERCEL;
+const redis = redisUrl && redisToken ? new Redis({ url: redisUrl, token: redisToken }) : null;
 const mem = new Map();
+
+// Middleware: su Vercel, se manca Redis blocca subito con messaggio chiaro invece di perdere dati silenziosamente
+app.use("/api", (req, res, next) => {
+  if (req.path === "/health") return next();
+  if (isVercel && !redis) {
+    return res.status(503).json({
+      errore: "Database Redis non configurato su Vercel. Vai su Vercel -> Storage -> collega Upstash Redis al progetto API e fai Redeploy.",
+    });
+  }
+  next();
+});
 
 const store = {
   async hset(k, f, v, ttl = 0) {
@@ -45,18 +75,6 @@ const store = {
     if (redis) { const n = await redis.incr(k); if (n === 1 && ttl) await redis.expire(k, ttl); return n; }
     const n = (mem.get(k) || 0) + 1; mem.set(k, n); return n;
   },
-  async rpush(k, v, ttl = 0) {
-    if (redis) { const n = await redis.rpush(k, v); if (ttl) await redis.expire(k, ttl); return n; }
-    const l = mem.get(k) || []; l.push(v); mem.set(k, l); return l.length;
-  },
-  async lrange(k, from = 0) {
-    if (redis) return (await redis.lrange(k, from, -1)) || [];
-    return (mem.get(k) || []).slice(from);
-  },
-  async llen(k) {
-    if (redis) return await redis.llen(k);
-    return (mem.get(k) || []).length;
-  },
   async set(k, v, ttl = 0) {
     if (redis) await (ttl ? redis.set(k, v, { ex: ttl }) : redis.set(k, v));
     else mem.set(k, v);
@@ -68,17 +86,65 @@ const store = {
 };
 
 // ---------- CHIAVI ----------
+// Chiave ordine indipendente dalla mezzanotte così gli ordini creati alle 23:55 non spariscono alle 00:01!
 const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
-const oPrefix = () => (ORDERS_RESET_DAILY ? `ghep:${day()}` : "ghep");
-const oTTL = ORDERS_RESET_DAILY ? DAY_TTL : 0;
-const kOrders = () => `${oPrefix()}:orders`;
-const kCounter = () => `${oPrefix()}:counter`;
-const kChat = (id) => `${oPrefix()}:chat:${id}`;
+const K_ORDERS = "ghep:orders";
+const K_COUNTER = () => `ghep:counter:${day()}`;
+const kChat = (id) => `ghep:chat:${id}`;
 const kProd = () => (PRODUCTS_RESET_DAILY ? `ghep:${day()}:products` : "ghep:products");
 const pTTL = () => (PRODUCTS_RESET_DAILY ? DAY_TTL : 0);
-const K_CLIENTS = "ghep:clients"; // permanente: dispositivi/clienti registrati
-const K_NAMES = "ghep:names";     // permanente: nome -> id cliente
-const K_PUSH = "ghep:push";       // permanente: dispositivi del gestore per le notifiche
+const K_CLIENTS = "ghep:clients";
+const K_NAMES = "ghep:names";
+const K_PUSH = "ghep:push";
+
+// ---------- PULIZIA AUTOMATICA ORDINI VECCHI E AUTODISTRUZIONE CHAT 24H ----------
+async function cleanOldOrders(allOrdersObj) {
+  if (!ORDERS_RESET_DAILY) return allOrdersObj;
+  const now = Date.now();
+  const maxAge = 36 * 60 * 60 * 1000; // 36 ore reali dalla creazione dell'ordine
+  const valid = {};
+  for (const [id, o] of Object.entries(allOrdersObj)) {
+    const age = now - new Date(o.creatoIl || 0).getTime();
+    if (age > maxAge) {
+      await store.hdel(K_ORDERS, id);
+      await store.del(kChat(id));
+    } else {
+      valid[id] = o;
+    }
+  }
+  return valid;
+}
+
+// Legge la chat e distrugge fisicamente qualsiasi messaggio più vecchio di 24 ore senza lasciare tracce
+async function getValidChat(orderId) {
+  const key = kChat(orderId);
+  const raw = await store.get(key);
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const now = Date.now();
+  const cutoff = now - MSG_TTL_SEC * 1000;
+  const valid = raw.filter((m) => m && m.ts && new Date(m.ts).getTime() > cutoff);
+
+  if (valid.length !== raw.length) {
+    if (valid.length === 0) {
+      // Nessun messaggio valido rimasto: cancella la chiave dal database senza lasciare tracce
+      await store.del(key);
+    } else {
+      const oldestTs = new Date(valid[0].ts).getTime();
+      const remTtl = Math.max(60, Math.ceil((oldestTs + MSG_TTL_SEC * 1000 - now) / 1000));
+      await store.set(key, valid, remTtl);
+    }
+  }
+  return valid;
+}
+
+async function appendChatMessage(orderId, msg) {
+  const key = kChat(orderId);
+  const valid = await getValidChat(orderId);
+  const next = [...valid, msg];
+  // Imposta TTL su Redis pari a 24 ore dall'ultimo messaggio (e la pulizia rimuove i singoli messaggi > 24h)
+  await store.set(key, next, MSG_TTL_SEC);
+  return next.length;
+}
 
 // ---------- NOTIFICHE PUSH ----------
 const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY;
@@ -107,7 +173,7 @@ async function notifyGestore(payload) {
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch((err) => {
     console.error(err);
-    res.status(500).json({ errore: "Errore interno del server" });
+    res.status(500).json({ errore: "Errore interno del server: " + (err.message || "sconosciuto") });
   });
 
 const validImg = (s) => typeof s === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(s) && s.length < 600000;
@@ -161,12 +227,17 @@ const pulisciProdotto = (b, id) => {
 
 // ---------- PUBBLICHE ----------
 app.get("/api/health", (req, res) =>
-  res.json({ status: "OK", azienda: "GHEP 420", storage: redis ? "redis" : "memoria", push: pushOn, giorno: day(), ordiniGiornalieri: ORDERS_RESET_DAILY })
+  res.json({
+    status: redis || !isVercel ? "OK" : "ERRORE_DB",
+    azienda: "GHEP 420",
+    storage: redis ? "redis" : "memoria",
+    vercel: isVercel,
+    push: pushOn,
+    autodistruzioneChatOre: 24,
+  })
 );
 
 // ---------- CLIENTE ----------
-// Accesso col solo nome. Il dispositivo si ricorda del token; se arriva da un telefono nuovo
-// con lo stesso nome, ritrova i suoi dati.
 app.post("/api/login", wrap(async (req, res) => {
   const nome = String((req.body && req.body.nome) || "").trim().replace(/\s+/g, " ").slice(0, 40);
   if (nome.length < 2) return res.status(400).json({ errore: "Inserisci il tuo nome (almeno 2 caratteri)." });
@@ -211,7 +282,7 @@ app.post("/api/orders", requireClient, wrap(async (req, res) => {
     out.push({ productId: p.id, nome: p.nome, tipo, grammatura: g.label, quantita, prezzo: g.prezzo });
   }
 
-  const n = await store.incr(kCounter(), oTTL);
+  const n = await store.incr(K_COUNTER(), DAY_TTL);
   const ordine = {
     id: `GH-${String(n).padStart(3, "0")}`,
     clienteId: req.client.id,
@@ -224,7 +295,7 @@ app.post("/api/orders", requireClient, wrap(async (req, res) => {
     nonLettiGestore: 0,
     nonLettiCliente: 0,
   };
-  await store.hset(kOrders(), ordine.id, ordine, oTTL);
+  await store.hset(K_ORDERS, ordine.id, ordine);
   await notifyGestore({
     title: `Nuovo ordine ${ordine.id}`,
     body: `${ordine.cliente} · ${out.reduce((s, r) => s + r.quantita, 0)} articoli${ordine.totale > 0 ? ` · € ${ordine.totale}` : ""}`,
@@ -234,44 +305,73 @@ app.post("/api/orders", requireClient, wrap(async (req, res) => {
 }));
 
 app.get("/api/orders/mine", requireClient, wrap(async (req, res) => {
-  const all = Object.values(await store.hgetall(kOrders()));
+  const allObj = await cleanOldOrders(await store.hgetall(K_ORDERS));
+  const all = Object.values(allObj);
   res.json(all.filter((o) => o.clienteId === req.client.id).sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)));
 }));
 
-// ---------- CHAT (condivisa) ----------
-// GET ...?since=N restituisce solo i messaggi dal N-esimo in poi (leggero e veloce).
+// ---------- CHAT (condivisa con autodistruzione a 24h) ----------
 const chatGet = (ruolo) => async (req, res) => {
-  const o = await store.hget(kOrders(), req.params.id);
+  const o = await store.hget(K_ORDERS, req.params.id);
   if (!o || (ruolo === "cliente" && o.clienteId !== req.client.id))
     return res.status(404).json({ errore: "Ordine non trovato." });
+
+  const allValid = await getValidChat(o.id);
   const since = Math.max(0, parseInt(req.query.since, 10) || 0);
-  const msgs = await store.lrange(kChat(o.id), since);
-  const total = msgs.length === 0 && since > 0 ? await store.llen(kChat(o.id)) : since + msgs.length;
+  // Se alcuni vecchi messaggi sono stati autodistrutti, `since` potrebbe essere maggiore di `allValid.length`:
+  // in tal caso inviamo l'intera lista aggiornata e segnaliamo `reset: true`
+  const reset = since > allValid.length;
+  const msgs = reset ? allValid : allValid.slice(since);
+
   const campo = ruolo === "cliente" ? "nonLettiCliente" : "nonLettiGestore";
-  if (o[campo] > 0) { o[campo] = 0; await store.hset(kOrders(), o.id, o, oTTL); }
-  res.json({ msgs, total });
+  if (o[campo] > 0) {
+    o[campo] = 0;
+    await store.hset(K_ORDERS, o.id, o);
+  }
+  res.json({ msgs, total: allValid.length, reset });
 };
 
 const chatPost = (ruolo) => async (req, res) => {
-  const o = await store.hget(kOrders(), req.params.id);
+  const o = await store.hget(K_ORDERS, req.params.id);
   if (!o || (ruolo === "cliente" && o.clienteId !== req.client.id))
     return res.status(404).json({ errore: "Ordine non trovato." });
   const testo = String((req.body && req.body.testo) || "").trim().slice(0, 1000);
   const immagine = validImg(req.body && req.body.immagine) ? req.body.immagine : "";
   if (!testo && !immagine) return res.status(400).json({ errore: "Messaggio vuoto." });
 
-  const m = { id: crypto.randomBytes(6).toString("hex"), da: ruolo, testo, immagine, ts: new Date().toISOString() };
-  const total = await store.rpush(kChat(o.id), m, oTTL);
+  const now = Date.now();
+  const m = {
+    id: crypto.randomBytes(6).toString("hex"),
+    da: ruolo,
+    testo,
+    immagine,
+    ts: new Date(now).toISOString(),
+    expiresAt: new Date(now + MSG_TTL_SEC * 1000).toISOString(),
+  };
+  const total = await appendChatMessage(o.id, m);
   const campo = ruolo === "cliente" ? "nonLettiGestore" : "nonLettiCliente";
   o[campo] = (o[campo] || 0) + 1;
-  await store.hset(kOrders(), o.id, o, oTTL);
+  await store.hset(K_ORDERS, o.id, o);
   if (ruolo === "cliente")
     await notifyGestore({ title: `${o.cliente} · ${o.id}`, body: testo || "Ha inviato una foto", tag: `chat-${o.id}` });
   res.status(201).json({ msg: m, total });
 };
 
+// Eliminazione immediata manuale della chat senza lasciare tracce
+const chatDelete = (ruolo) => async (req, res) => {
+  const o = await store.hget(K_ORDERS, req.params.id);
+  if (!o || (ruolo === "cliente" && o.clienteId !== req.client.id))
+    return res.status(404).json({ errore: "Ordine non trovato." });
+  await store.del(kChat(o.id));
+  o.nonLettiCliente = 0;
+  o.nonLettiGestore = 0;
+  await store.hset(K_ORDERS, o.id, o);
+  res.json({ ok: true });
+};
+
 app.get("/api/orders/:id/chat", requireClient, wrap(chatGet("cliente")));
 app.post("/api/orders/:id/chat", requireClient, wrap(chatPost("cliente")));
+app.delete("/api/orders/:id/chat", requireClient, wrap(chatDelete("cliente")));
 
 // ---------- GESTORE ----------
 app.post("/api/gestore/login", requireAdmin, (req, res) =>
@@ -310,22 +410,30 @@ app.post("/api/gestore/products/reset", requireAdmin, wrap(async (req, res) => {
 }));
 
 app.get("/api/gestore/orders", requireAdmin, wrap(async (req, res) => {
-  const all = Object.values(await store.hgetall(kOrders()));
+  const allObj = await cleanOldOrders(await store.hgetall(K_ORDERS));
+  const all = Object.values(allObj);
   res.json(all.sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)));
 }));
 
 app.patch("/api/gestore/orders/:id", requireAdmin, wrap(async (req, res) => {
   const { stato } = req.body || {};
   if (!STATI.includes(stato)) return res.status(400).json({ errore: "Stato non valido." });
-  const o = await store.hget(kOrders(), req.params.id);
+  const o = await store.hget(K_ORDERS, req.params.id);
   if (!o) return res.status(404).json({ errore: "Ordine non trovato." });
   o.stato = stato;
-  await store.hset(kOrders(), o.id, o, oTTL);
+  await store.hset(K_ORDERS, o.id, o);
   res.json(o);
+}));
+
+app.delete("/api/gestore/orders/:id", requireAdmin, wrap(async (req, res) => {
+  await store.hdel(K_ORDERS, req.params.id);
+  await store.del(kChat(req.params.id));
+  res.json({ ok: true });
 }));
 
 app.get("/api/gestore/orders/:id/chat", requireAdmin, wrap(chatGet("gestore")));
 app.post("/api/gestore/orders/:id/chat", requireAdmin, wrap(chatPost("gestore")));
+app.delete("/api/gestore/orders/:id/chat", requireAdmin, wrap(chatDelete("gestore")));
 
 // ---------- NOTIFICHE DEL GESTORE ----------
 app.get("/api/gestore/push-key", requireAdmin, (req, res) => res.json({ key: pushOn ? VAPID_PUBLIC : null }));

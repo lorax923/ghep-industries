@@ -1,8 +1,10 @@
 const API = process.env.REACT_APP_API_URL || "";
+const K = "ghep-gestore-key";
 
-export const getKey = () => { try { return sessionStorage.getItem("ghep-admin") || ""; } catch { return ""; } };
-export const setKey = (k) => { try { sessionStorage.setItem("ghep-admin", k); } catch {} };
-export const clearKey = () => { try { sessionStorage.removeItem("ghep-admin"); } catch {} };
+// La password resta salvata sul dispositivo: il gestore non deve rifare l'accesso ogni volta
+export const getKey = () => { try { return localStorage.getItem(K) || ""; } catch (e) { return ""; } };
+export const setKey = (k) => { try { localStorage.setItem(K, k); } catch (e) { /* ignora */ } };
+export const clearKey = () => { try { localStorage.removeItem(K); } catch (e) { /* ignora */ } };
 
 export async function api(path, options = {}) {
   const res = await fetch(`${API}${path}`, {

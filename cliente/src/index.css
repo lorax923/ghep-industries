@@ -129,3 +129,15 @@ input:focus, textarea:focus { outline: 2px solid var(--gold2); border-color: tra
 @keyframes sheen { to { background-position: -200% 0; } }
 .splash-line { height: 1px; width: min(280px, 62vw); margin: 24px auto 0; background: linear-gradient(90deg, transparent, #c9a85c, transparent); }
 .splash-sub { margin: 16px 0 0; font-size: .68rem; letter-spacing: .45em; text-transform: uppercase; color: #8d877a; }
+
+/* ===== GHEP 420 v3 UX ===== */
+.banner-err { background: #a33a3a; color: #fff; padding: 10px 20px; font-size: .85rem; text-align: center; }
+.ttl-hint { display: block; color: var(--mute); font-size: .74rem; margin-top: 3px; }
+.btn-del-chat { background: transparent; border: 1px solid var(--err); color: var(--err); padding: 5px 10px; border-radius: 3px; font-size: .72rem; font-weight: 600; text-transform: uppercase; }
+.steps { display: flex; justify-content: space-between; gap: 4px; margin: 14px 0 18px; padding: 12px; background: var(--bg); border-radius: 4px; overflow-x: auto; }
+.step { flex: 1; min-width: 64px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; font-size: .68rem; color: var(--mute); text-transform: capitalize; }
+.step-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line); transition: all .3s; }
+.step.done { color: var(--ink); font-weight: 500; }
+.step.done .step-dot { background: var(--gold); }
+.step.curr .step-dot { box-shadow: 0 0 0 4px rgba(168,132,63,.25); transform: scale(1.15); }
+.step-annullato { padding: 8px 12px; background: #f5e1e1; color: var(--err); font-size: .82rem; font-weight: 600; border-radius: 3px; margin-bottom: 14px; }

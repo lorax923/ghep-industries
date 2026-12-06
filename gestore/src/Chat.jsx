@@ -1,16 +1,17 @@
-import React, { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { api } from "./api";
 import { comprimiImmagine } from "./compress";
+import usePoll from "./usePoll";
+import { ora } from "./fmt";
 
-// ✏️ MESSAGGI RAPIDI PREIMPOSTATI: modificali come vuoi
 const RAPIDE = [
-  "Ordine ricevuto, lo stiamo verificando.",   // >>> ✏️ MODIFICABILE <<<
-  "Ordine confermato, grazie!",                // >>> ✏️ MODIFICABILE <<<
-  "Prodotto momentaneamente non disponibile.", // >>> ✏️ MODIFICABILE <<<
-  "L'ordine è pronto.",                        // >>> ✏️ MODIFICABILE <<<
-  "Puoi inviarmi una foto?",                   // >>> ✏️ MODIFICABILE <<<
-  "A breve ti aggiorno.",                      // >>> ✏️ MODIFICABILE <<<
+  "Ordine ricevuto, lo stiamo verificando.",
+  "Ordine confermato, grazie!",
+  "Prodotto momentaneamente non disponibile.",
+  "L'ordine è pronto.",
+  "Puoi inviarmi una foto?",
+  "A breve ti aggiorno.",
 ];
 
 export default function Chat({ ordine, onClose }) {
@@ -18,36 +19,31 @@ export default function Chat({ ordine, onClose }) {
   const [msgs, setMsgs] = useState([]);
   const [testo, setTesto] = useState("");
   const [img, setImg] = useState("");
-  const [invio, setInvio] = useState(false);
   const [errore, setErrore] = useState(null);
   const [zoom, setZoom] = useState(null);
+  const [confermaDel, setConfermaDel] = useState(false);
+  const conta = useRef(0);
   const fine = useRef(null);
   const file = useRef(null);
 
-  useEffect(() => {
-    let vivo = true;
-    const carica = () => api(path).then((d) => vivo && setMsgs(d)).catch(() => {});
-    carica();
-    const t = setInterval(carica, 3000);
-    return () => { vivo = false; clearInterval(t); };
+  const carica = useCallback(async () => {
+    const d = await api(`${path}?since=${conta.current}`);
+    conta.current = d.total;
+    if (d.reset) {
+      setMsgs(d.msgs);
+      return;
+    }
+    if (!d.msgs.length) return;
+    setMsgs((p) => {
+      const ids = new Set(p.map((m) => m.id));
+      const da = d.msgs.filter((m) => !ids.has(m.id));
+      return da.length ? [...p, ...da] : p;
+    });
   }, [path]);
 
-  useEffect(() => { if (fine.current) fine.current.scrollIntoView({ behavior: "smooth" }); }, [msgs.length]);
+  usePoll(carica, 1500, 12000);
 
-  const manda = async (payload) => {
-    setInvio(true);
-    try {
-      const m = await api(path, { method: "POST", body: JSON.stringify(payload) });
-      setMsgs((p) => [...p, m]);
-      setTesto("");
-      setImg("");
-      setErrore(null);
-    } catch (err) {
-      setErrore(err.message);
-    } finally {
-      setInvio(false);
-    }
-  };
+  useEffect(() => { if (fine.current) fine.current.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs.length]);
 
   const scegliFoto = async (e) => {
     const f = e.target.files[0];
@@ -56,36 +52,89 @@ export default function Chat({ ordine, onClose }) {
     try { setImg(await comprimiImmagine(f)); setErrore(null); } catch (err) { setErrore(err.message); }
   };
 
+  const manda = async (t, i) => {
+    const tmp = { id: "tmp-" + Date.now() + Math.random(), da: "gestore", testo: t, immagine: i, ts: new Date().toISOString(), pending: true };
+    setMsgs((p) => [...p, tmp]);
+    setErrore(null);
+    try {
+      const r = await api(path, { method: "POST", body: JSON.stringify({ testo: t, immagine: i }) });
+      conta.current = r.total;
+      setMsgs((p) => (p.some((m) => m.id === r.msg.id) ? p.filter((m) => m.id !== tmp.id) : p.map((m) => (m.id === tmp.id ? r.msg : m))));
+    } catch (err) {
+      setMsgs((p) => p.filter((m) => m.id !== tmp.id));
+      setErrore("Messaggio non inviato: " + err.message);
+    }
+  };
+
+  const distruggiOra = async () => {
+    if (!confermaDel) {
+      setConfermaDel(true);
+      setTimeout(() => setConfermaDel(false), 3500);
+      return;
+    }
+    setConfermaDel(false);
+    try {
+      await api(path, { method: "DELETE" });
+      conta.current = 0;
+      setMsgs([]);
+    } catch (err) {
+      setErrore(err.message);
+    }
+  };
+
   const invia = (e) => {
     e.preventDefault();
-    if (testo.trim() || img) manda({ testo, immagine: img });
+    const t = testo.trim();
+    if (!t && !img) return;
+    const i = img;
+    setTesto("");
+    setImg("");
+    manda(t, i);
   };
 
   return (
     <>
       <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-      <motion.aside className="drawer" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 280, damping: 32 }}>
+      <motion.aside className="drawer" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 300, damping: 34 }}>
         <div className="drawer-head">
-          <h2>{ordine.cliente} · {ordine.id}</h2>
-          <button className="close" onClick={onClose} aria-label="Chiudi">×</button>
+          <div>
+            <h2>{ordine.cliente} · {ordine.id}</h2>
+            <small className="ttl-hint">🔥 Autodistruzione messaggi dopo 24 ore</small>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {msgs.length > 0 && (
+              <button type="button" className={`btn danger sm ${confermaDel ? "conferma" : ""}`} onClick={distruggiOra}>
+                {confermaDel ? "Conferma?" : "Svuota chat"}
+              </button>
+            )}
+            <button className="close" onClick={onClose} aria-label="Chiudi">×</button>
+          </div>
         </div>
 
         <div className="chat-msgs">
           {msgs.length === 0 && <p className="vuoto">Nessun messaggio. Usa una risposta rapida o scrivi.</p>}
-          {msgs.map((m) => (
-            <motion.div key={m.id} className={`bolla ${m.da === "gestore" ? "io" : "altro"}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-              {m.immagine && <img src={m.immagine} alt="Allegato" onClick={() => setZoom(m.immagine)} />}
-              {m.testo}
-              <time>{new Date(m.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</time>
-            </motion.div>
-          ))}
+          <AnimatePresence initial={false}>
+            {msgs.map((m) => (
+              <motion.div
+                key={m.id}
+                layout="position"
+                className={`bolla ${m.da === "gestore" ? "io" : "altro"} ${m.pending ? "pending" : ""}`}
+                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              >
+                {m.immagine && <img src={m.immagine} alt="Allegato" onClick={() => setZoom(m.immagine)} />}
+                {m.testo}
+                <time>{m.pending ? "invio…" : ora(m.ts)}</time>
+              </motion.div>
+            ))}
+          </AnimatePresence>
           <div ref={fine} />
         </div>
 
         <div className="rapide">
-          {RAPIDE.map((r) => (
-            <button key={r} disabled={invio} onClick={() => manda({ testo: r })}>{r}</button>
-          ))}
+          {RAPIDE.map((r) => <button key={r} onClick={() => manda(r, "")}>{r}</button>)}
         </div>
 
         <form className="chat-input" onSubmit={invia}>
@@ -100,7 +149,7 @@ export default function Chat({ ordine, onClose }) {
             <input ref={file} type="file" accept="image/*" hidden onChange={scegliFoto} />
             <button type="button" className="icona" onClick={() => file.current.click()} aria-label="Allega foto">📷</button>
             <input type="text" placeholder="Scrivi una risposta…" value={testo} onChange={(e) => setTesto(e.target.value)} maxLength={1000} />
-            <button className="btn" disabled={invio}>Invia</button>
+            <button className="btn">Invia</button>
           </div>
         </form>
       </motion.aside>

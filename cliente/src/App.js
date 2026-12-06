@@ -16,6 +16,7 @@ export default function App() {
   const [carrello, setCarrello] = useState(() => load("ghep-carrello", []));
   const [aperto, setAperto] = useState(false);
   const [ordini, setOrdini] = useState(() => load("ghep-ordini-cache", []));
+  const [erroreSync, setErroreSync] = useState(null);
   const [toast, setToast] = useState(null);
   const noti = useRef({});
 
@@ -41,12 +42,14 @@ export default function App() {
       });
       setOrdini(data);
       save("ghep-ordini-cache", data);
+      setErroreSync(null);
     } catch (e) {
       if (e.status === 401) esci();
+      else if (e.status === 503) setErroreSync(e.message);
     }
   }, [sessione, esci]);
 
-  usePoll(caricaOrdini, 4000, 20000);
+  usePoll(caricaOrdini, 3000, 15000);
 
   useEffect(() => {
     if (!toast) return;
@@ -94,6 +97,8 @@ export default function App() {
           <button className="exit" onClick={esci}>Esci ({sessione.nome})</button>
         </nav>
       </header>
+
+      {erroreSync && <div className="banner-err">{erroreSync}</div>}
 
       <AnimatePresence mode="wait">
         <motion.main key={vista} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>

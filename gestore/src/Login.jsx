@@ -11,7 +11,7 @@ export default function Login({ onOk }) {
     e.preventDefault();
     setCarica(true);
     setErrore(null);
-    setKey(pw);
+    setKey(pw.trim());
     try {
       await api("/api/gestore/login", { method: "POST" });
       onOk();
@@ -25,13 +25,11 @@ export default function Login({ onOk }) {
 
   return (
     <div className="login-wrap">
-      <motion.form className="login" onSubmit={invia} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: "easeOut" }}>
-        <div className="brand">GHEP<small>PANNELLO GESTORE</small></div>
-        <p>Accesso riservato</p>
+      <motion.form className="login" onSubmit={invia} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.1, ease: "easeOut" }}>
+        <div className="brand">GHEP <span className="g">420</span></div>
+        <p>Pannello gestore. Resterai connesso su questo dispositivo.</p>
         <input type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus required />
-        {errore && (
-          <motion.p className="err" animate={{ x: [-8, 8, -6, 6, 0] }} transition={{ duration: 0.4 }}>{errore}</motion.p>
-        )}
+        {errore && <motion.p className="err" animate={{ x: [-8, 8, -6, 6, 0] }} transition={{ duration: 0.4 }}>{errore}</motion.p>}
         <motion.button className="btn" disabled={carica} whileTap={{ scale: 0.97 }}>{carica ? "Verifica…" : "Accedi"}</motion.button>
       </motion.form>
     </div>
