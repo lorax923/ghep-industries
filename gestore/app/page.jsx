@@ -1,9 +1,324 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Settings, MessageSquare, ArrowLeft, Send, Sparkles, PackageCheck } from 'lucide-react';
-import SplashScreen from '../components/SplashScreen';
-import SettingsSection from '../components/SettingsSection';
-import { applyPalette } from '../components/palettes';
+import { Settings, MessageSquare, ArrowLeft, Send, Sparkles, PackageCheck, ShieldCheck, Sun, Moon, Palette, Share2, Check, Smartphone, Chrome, Compass, Download, PlusSquare, Link2 } from 'lucide-react';
+
+
+const PALETTES = [
+  { id: 'gold', name: 'Oro Imperiale', hex: '#C5A059', soft: 'rgba(197, 160, 89, 0.15)', border: 'rgba(197, 160, 89, 0.35)', glow: 'rgba(197, 160, 89, 0.3)' },
+  { id: 'emerald', name: 'Smeraldo Reale', hex: '#10B981', soft: 'rgba(16, 185, 129, 0.15)', border: 'rgba(16, 185, 129, 0.35)', glow: 'rgba(16, 185, 129, 0.3)' },
+  { id: 'sapphire', name: 'Blu Zaffiro', hex: '#3B82F6', soft: 'rgba(59, 130, 246, 0.15)', border: 'rgba(59, 130, 246, 0.35)', glow: 'rgba(59, 130, 246, 0.3)' },
+  { id: 'amethyst', name: 'Viola Ametista', hex: '#A855F7', soft: 'rgba(168, 85, 247, 0.15)', border: 'rgba(168, 85, 247, 0.35)', glow: 'rgba(168, 85, 247, 0.3)' },
+  { id: 'ruby', name: 'Rosso Rubino', hex: '#F43F5E', soft: 'rgba(244, 63, 94, 0.15)', border: 'rgba(244, 63, 94, 0.35)', glow: 'rgba(244, 63, 94, 0.3)' },
+];
+
+function applyPalette(paletteId) {
+  const p = PALETTES.find((item) => item.id === paletteId) || PALETTES[0];
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--accent', p.hex);
+    document.documentElement.style.setProperty('--accent-soft', p.soft);
+    document.documentElement.style.setProperty('--accent-border', p.border);
+    document.documentElement.style.setProperty('--accent-glow', p.glow);
+  }
+  return p;
+}
+
+function SplashScreen({ subtitle = "LUXURY PLATFORM" }) {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setProgress((prev) => (prev >= 100 ? 100 : prev + 4));
+    }, 80);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#060608] flex flex-col items-center justify-center overflow-hidden select-none">
+      <div
+        className="absolute w-[520px] h-[520px] rounded-full blur-[110px] opacity-25 animate-pulse"
+        style={{ backgroundColor: 'var(--accent)' }}
+      />
+      <div className="absolute inset-0 pointer-events-none">
+        <span className="absolute top-1/4 left-1/4 w-1.5 h-1.5 rounded-full bg-white/40 animate-[particleFloat_4s_infinite]" />
+        <span className="absolute top-1/3 right-1/4 w-2 h-2 rounded-full animate-[particleFloat_5s_infinite]" style={{ backgroundColor: 'var(--accent)' }} />
+        <span className="absolute bottom-1/3 left-1/3 w-1.5 h-1.5 rounded-full animate-[particleFloat_3.5s_infinite]" style={{ backgroundColor: 'var(--accent)' }} />
+        <span className="absolute bottom-1/4 right-1/3 w-1 h-1 rounded-full bg-white/50 animate-[particleFloat_4.5s_infinite]" />
+      </div>
+
+      <div className="relative flex items-center justify-center w-48 h-48">
+        <div
+          className="absolute inset-0 rounded-full border animate-ring-expand"
+          style={{ borderColor: 'var(--accent-border)' }}
+        />
+        <div
+          className="absolute inset-2 rounded-full border border-dashed animate-orbit"
+          style={{ borderColor: 'var(--accent)' }}
+        />
+        <div
+          className="absolute inset-6 rounded-full border border-dotted animate-orbit-rev opacity-75"
+          style={{ borderColor: 'var(--accent)' }}
+        />
+        <div
+          className="w-24 h-24 rounded-3xl bg-gradient-to-br from-white/10 to-black/90 border flex items-center justify-center shadow-2xl animate-float-slow relative overflow-hidden"
+          style={{ borderColor: 'var(--accent)', boxShadow: '0 0 40px var(--accent-glow)' }}
+        >
+          <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent animate-[shimmerBeam_2s_infinite]" />
+          <Sparkles className="w-10 h-10" style={{ color: 'var(--accent)' }} />
+        </div>
+      </div>
+
+      <div className="mt-9 text-center z-10 animate-fade-slide">
+        <h1 className="text-4xl font-extralight tracking-[0.45em] text-white">
+          GHEP <span className="font-semibold" style={{ color: 'var(--accent)' }}>420</span>
+        </h1>
+        <p className="text-[10px] tracking-[0.38em] text-[#999] uppercase mt-3 flex items-center justify-center gap-2">
+          <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+          <span>{subtitle}</span>
+        </p>
+      </div>
+
+      <div className="mt-8 w-56 flex flex-col items-center gap-2 z-10">
+        <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden relative">
+          <div
+            className="h-full rounded-full transition-all duration-150 ease-out"
+            style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }}
+          />
+        </div>
+        <span className="text-[10px] font-mono tracking-widest text-[#777]">{progress}%</span>
+      </div>
+    </div>
+  );
+}
+
+function SettingsSection({
+  darkMode,
+  toggleTheme,
+  activePalette,
+  onSelectPalette,
+  isManager = false,
+  defaultClientUrl = 'https://cliente-xi-three.vercel.app'
+}) {
+  const [copied, setCopied] = useState(false);
+  const [platform, setPlatform] = useState('other');
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [shareLink, setShareLink] = useState('');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      if (isManager) {
+        const savedClientUrl = localStorage.getItem('ghep_client_share_url') || defaultClientUrl;
+        setShareLink(savedClientUrl);
+      } else {
+        setShareLink(window.location.origin);
+      }
+
+      const ua = navigator.userAgent.toLowerCase();
+      if (/iphone|ipad|ipod/.test(ua)) setPlatform('ios');
+      else if (/android/.test(ua)) setPlatform('android');
+
+      const handler = (e) => {
+        e.preventDefault();
+        setDeferredPrompt(e);
+      };
+      window.addEventListener('beforeinstallprompt', handler);
+      return () => window.removeEventListener('beforeinstallprompt', handler);
+    }
+  }, [isManager, defaultClientUrl]);
+
+  const handleClientUrlChange = (val) => {
+    setShareLink(val);
+    if (isManager && typeof window !== 'undefined') {
+      localStorage.setItem('ghep_client_share_url', val);
+    }
+  };
+
+  const handleShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'GHEP 420',
+          text: 'Accedi alla piattaforma clienti GHEP 420',
+          url: shareLink,
+        });
+        return;
+      } catch (err) {}
+    }
+    navigator.clipboard.writeText(shareLink);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  };
+
+  const handleAndroidInstall = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      setDeferredPrompt(null);
+    } else if (typeof window !== 'undefined') {
+      const currentUrl = window.location.href;
+      window.open(`intent://${currentUrl.replace(/^https?:\/\//, '')}#Intent;scheme=https;package=com.android.chrome;end`, '_blank');
+      setTimeout(() => {
+        alert("In Chrome tocca i 3 puntini (⋮) in alto a destra e scegli 'Installa app' o 'Aggiungi a schermata Home' per metterla sullo sfondo.");
+      }, 400);
+    }
+  };
+
+  const handleSafariAddToHome = () => {
+    alert("Su iPhone (Safari): tocca l'icona Condividi (il quadrato con la freccia verso l'alto nella barra in basso) e seleziona 'Aggiungi alla schermata Home'.");
+  };
+
+  return (
+    <div className="space-y-6 animate-fade-slide">
+      <div>
+        <h1 className="text-3xl font-light tracking-wide">Impostazioni</h1>
+        <p className="text-xs text-[#888] mt-1">Personalizza tema, colori, condivisione e installazione rapida.</p>
+      </div>
+
+      {/* 1. Modalità Chiara o Scura */}
+      <div className="glass-panel p-6 rounded-2xl flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+            {darkMode ? <Moon className="w-6 h-6" /> : <Sun className="w-6 h-6" />}
+          </div>
+          <div>
+            <h3 className="font-medium text-sm">Modalità Schermo</h3>
+            <p className="text-xs text-[#888]">{darkMode ? 'Modalità Scura attiva' : 'Modalità Chiara attiva'}</p>
+          </div>
+        </div>
+        <button
+          onClick={toggleTheme}
+          className="btn-accent px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wider uppercase"
+        >
+          {darkMode ? 'Passa a Chiara' : 'Passa a Scura'}
+        </button>
+      </div>
+
+      {/* 2. Scelta Palette di Colori */}
+      <div className="glass-panel p-6 rounded-2xl space-y-4">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+            <Palette className="w-6 h-6" />
+          </div>
+          <div>
+            <h3 className="font-medium text-sm">Palette Colori</h3>
+            <p className="text-xs text-[#888]">Scegli il colore principale dell&apos;interfaccia</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 pt-1">
+          {PALETTES.map((pal) => {
+            const isSelected = activePalette === pal.id;
+            return (
+              <button
+                key={pal.id}
+                onClick={() => onSelectPalette(pal.id)}
+                className={`p-3 rounded-xl border text-left transition-all duration-300 flex flex-col gap-2 ${isSelected ? 'scale-[1.03] bg-white/10' : 'bg-black/20 border-white/10 hover:border-white/25'}`}
+                style={isSelected ? { borderColor: pal.hex, boxShadow: `0 6px 20px -4px ${pal.glow}` } : {}}
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span className="w-5 h-5 rounded-full shadow-inner" style={{ backgroundColor: pal.hex }} />
+                  {isSelected && <Check className="w-4 h-4" style={{ color: pal.hex }} />}
+                </div>
+                <span className="text-[11px] font-medium leading-tight">{pal.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. Link per Condividere la Piattaforma */}
+      <div className="glass-panel p-6 rounded-2xl space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+              <Share2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-medium text-sm">
+                {isManager ? 'Condividi Link Piattaforma Clienti' : 'Condividi Piattaforma'}
+              </h3>
+              <p className="text-xs text-[#888]">
+                {isManager ? 'Invia questo link ai clienti per farli accedere e ordinare' : 'Invita o condividi il link di accesso rapido'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleShare}
+            className="btn-accent px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wider flex items-center gap-2 shrink-0"
+          >
+            {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+            <span>{copied ? 'COPIATO!' : 'CONDIVIDI'}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 bg-black/25 border border-white/10 rounded-xl px-3.5 py-2.5">
+          <Link2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+          <input
+            type="text"
+            value={shareLink}
+            readOnly={!isManager}
+            onChange={(e) => handleClientUrlChange(e.target.value)}
+            className="bg-transparent text-xs w-full outline-none text-[#ccc]"
+          />
+        </div>
+      </div>
+
+      {/* 4. Installazione App nella Home */}
+      <div className="glass-panel p-6 rounded-2xl space-y-4">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+            <Smartphone className="w-6 h-6" />
+          </div>
+          <div>
+            <h3 className="font-medium text-sm">Metti l&apos;App nella Home</h3>
+            <p className="text-xs text-[#888]">Installa come applicazione sullo sfondo del telefono</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div className={`p-4 rounded-xl border transition-all space-y-3 ${platform === 'android' ? 'bg-white/10' : 'bg-black/20 border-white/10'}`} style={platform === 'android' ? { borderColor: 'var(--accent)' } : {}}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold flex items-center gap-2" style={{ color: 'var(--accent)' }}>
+                <Chrome className="w-4 h-4" /> Android (Chrome)
+              </span>
+              {platform === 'android' && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Rilevato</span>}
+            </div>
+            <p className="text-[11px] text-[#aaa] leading-relaxed">
+              Collegato a Chrome per installare l&apos;app e metterla direttamente nella schermata Home sullo sfondo.
+            </p>
+            <button
+              onClick={handleAndroidInstall}
+              className="btn-accent w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              <span>INSTALLA CON CHROME</span>
+            </button>
+          </div>
+
+          <div className={`p-4 rounded-xl border transition-all space-y-3 ${platform === 'ios' ? 'bg-white/10' : 'bg-black/20 border-white/10'}`} style={platform === 'ios' ? { borderColor: 'var(--accent)' } : {}}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold flex items-center gap-2" style={{ color: 'var(--accent)' }}>
+                <Compass className="w-4 h-4" /> iPhone (Safari)
+              </span>
+              {platform === 'ios' && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Rilevato</span>}
+            </div>
+            <p className="text-[11px] text-[#aaa] leading-relaxed">
+              Collegato a Safari per aggiungere l&apos;applicazione sulla schermata Home del tuo iPhone.
+            </p>
+            <button
+              onClick={handleSafariAddToHome}
+              className="btn-accent w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2"
+            >
+              <PlusSquare className="w-4 h-4" />
+              <span>AGGIUNGI A HOME (SAFARI)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 
 export default function GestoreApp() {
   const [splash, setSplash] = useState(true);
@@ -16,7 +331,6 @@ export default function GestoreApp() {
   ]);
   const [newMsg, setNewMsg] = useState('');
 
-  // SOLO questi 6 messaggi preimpostati esatti
   const presetReplies = [
     "sono occupato",
     "vieni a melas",
@@ -83,7 +397,6 @@ export default function GestoreApp() {
 
   return (
     <div className="min-h-screen transition-colors duration-500 pb-14">
-      {/* Top Navbar */}
       <header className="sticky top-0 z-40 glass-panel border-b px-5 py-4 flex items-center justify-between">
         <div className="flex items-center gap-2.5 cursor-pointer group" onClick={() => { setActiveTab('orders'); setActiveOrder(null); }}>
           <Sparkles className="w-5 h-5 transition-transform duration-500 group-hover:rotate-45" style={{ color: 'var(--accent)' }} />
@@ -112,8 +425,6 @@ export default function GestoreApp() {
       </header>
 
       <main className="max-w-3xl mx-auto p-5 md:p-8">
-        
-        {/* TAB ORDINI (Senza passaggi "Segna come pronto", "In attesa", ecc.) */}
         {activeTab === 'orders' && !activeOrder && (
           <div className="space-y-6 animate-fade-slide">
             <div>
@@ -157,7 +468,6 @@ export default function GestoreApp() {
           </div>
         )}
 
-        {/* TAB CHAT */}
         {activeTab === 'orders' && activeOrder && (
           <div className="glass-panel rounded-2xl overflow-hidden flex flex-col h-[78vh] animate-fade-slide">
             <div className="p-4 border-b border-white/10 flex items-center gap-3">
@@ -184,7 +494,6 @@ export default function GestoreApp() {
               ))}
             </div>
 
-            {/* SOLO i 6 messaggi preimpostati richiesti */}
             <div className="p-3 bg-black/30 border-t border-white/10">
               <p className="text-[10px] uppercase tracking-wider text-[#888] mb-2 px-1">Risposte rapide:</p>
               <div className="flex flex-wrap gap-2">
@@ -227,7 +536,6 @@ export default function GestoreApp() {
           </div>
         )}
 
-        {/* TAB IMPOSTAZIONI (Con link di condivisione impostato sulla piattaforma CLIENTI) */}
         {activeTab === 'settings' && (
           <SettingsSection
             darkMode={darkMode}
@@ -238,7 +546,6 @@ export default function GestoreApp() {
             defaultClientUrl="https://cliente-xi-three.vercel.app"
           />
         )}
-
       </main>
     </div>
   );
