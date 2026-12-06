@@ -1,6 +1,3 @@
-'use client';
-import { useState, useEffect } from 'react';
-import { Settings, MessageSquare, ArrowLeft, Send, Sparkles, ShoppingBag, PlusCircle, ShieldCheck, Sun, Moon, Palette, Share2, Check, Smartphone, Chrome, Compass, Download, PlusSquare, Link2 } from 'lucide-react';
 
 const PALETTES = [
   { id: 'gold', name: 'Oro Imperiale', hex: '#C5A059', soft: 'rgba(197, 160, 89, 0.15)', border: 'rgba(197, 160, 89, 0.35)', glow: 'rgba(197, 160, 89, 0.3)' },
@@ -267,17 +264,28 @@ export default function ClienteApp() {
   const [splash, setSplash] = useState(true);
   const [darkMode, setDarkMode] = useState(true);
   const [activePalette, setActivePalette] = useState('gold');
-  const [activeTab, setActiveTab] = useState('orders');
+  const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'new' | 'settings'
   const [activeChatOrder, setActiveChatOrder] = useState(null);
+  
   const [orders, setOrders] = useState([
-    { id: 'GH-002', time: 'Inviato alle 12:24', items: '5 × Purple', total: '' },
-    { id: 'GH-001', time: 'Inviato alle 12:14', items: '1 × Piatella € 20', total: '€ 20' }
+    { id: 'GH-002', time: 'Inviato alle 12:24', items: '5 × Purple (€ 20)', total: '€ 20' },
+    { id: 'GH-001', time: 'Inviato alle 12:14', items: '1 × Piatella (€ 20)', total: '€ 20' }
   ]);
   const [messages, setMessages] = useState([
     { sender: 'distributore', text: 'Ciao! Ordine ricevuto, ti aggiorno appena parto.', time: '12:25' }
   ]);
   const [newMsg, setNewMsg] = useState('');
-  const [newOrderItem, setNewOrderItem] = useState('');
+
+  // Catalogo prodotti scaricato da Redis / API con foto
+  const [products, setProducts] = useState([
+    { id: '1', name: 'Purple', price: '€ 20', image: 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80' },
+    { id: '2', name: 'Piatella', price: '€ 20', image: 'https://images.unsplash.com/photo-1603565816030-6b384e95d510?auto=format&fit=crop&w=400&q=80' }
+  ]);
+
+  // Selezioni per il nuovo ordine
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedAmount, setSelectedAmount] = useState(20);
+  const amounts = [5, 10, 15, 20, 30, 40, 50, 100];
 
   useEffect(() => {
     const t = setTimeout(() => setSplash(false), 2400);
@@ -289,6 +297,15 @@ export default function ClienteApp() {
     const savedPal = localStorage.getItem('ghep_palette') || 'gold';
     setActivePalette(savedPal);
     applyPalette(savedPal);
+
+    // Carica prodotti
+    fetch('/api/store?type=products')
+      .then(res => res.json())
+      .then(data => {
+        if (data.products) setProducts(data.products);
+      })
+      .catch(() => {});
+
     return () => clearTimeout(t);
   }, []);
 
@@ -310,17 +327,21 @@ export default function ClienteApp() {
     localStorage.setItem('ghep_palette', palId);
   };
 
-  const createOrder = async (e) => {
+  const submitOrder = async (e) => {
     e.preventDefault();
-    if (!newOrderItem.trim()) return;
+    if (!selectedProduct) {
+      alert("Seleziona un prodotto dal catalogo.");
+      return;
+    }
+    const itemDesc = `1 × ${selectedProduct.name} (€ ${selectedAmount})`;
     const ord = {
       id: `GH-00${orders.length + 1}`,
       time: `Inviato alle ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-      items: newOrderItem.trim(),
-      total: ''
+      items: itemDesc,
+      total: `€ ${selectedAmount}`
     };
     setOrders([ord, ...orders]);
-    setNewOrderItem('');
+    setSelectedProduct(null);
     setActiveTab('orders');
     try {
       await fetch('/api/store', {
@@ -431,22 +452,70 @@ export default function ClienteApp() {
           </div>
         )}
 
+        {/* NUOVO ORDINE: CON FOTO PRODOTTI E SELEZIONE IMPORTO 5, 10, 15, 20... */}
         {activeTab === 'new' && (
-          <div className="glass-panel p-6 md:p-8 rounded-2xl space-y-5 animate-fade-slide">
+          <div className="space-y-6 animate-fade-slide">
             <div>
-              <h1 className="text-2xl font-light tracking-wide">Invia un nuovo ordine</h1>
-              <p className="text-xs text-[#888] mt-1">Inserisci i dettagli e avvia subito la chat dedicata.</p>
+              <h1 className="text-3xl font-light tracking-wide">Nuovo Ordine</h1>
+              <p className="text-xs text-[#888] mt-1">Scegli il prodotto dal catalogo e seleziona l'importo desiderato.</p>
             </div>
-            <form onSubmit={createOrder} className="space-y-4">
-              <input
-                type="text"
-                value={newOrderItem}
-                onChange={(e) => setNewOrderItem(e.target.value)}
-                placeholder="Es. 5 × Purple..."
-                className="w-full px-4 py-3.5 rounded-xl bg-black/25 border border-white/15 text-sm outline-none focus:border-white/40 transition-all"
-              />
-              <button type="submit" className="btn-accent w-full py-3.5 rounded-xl font-semibold text-xs tracking-widest uppercase">
-                Conferma Ordine
+
+            <form onSubmit={submitOrder} className="space-y-6">
+              {/* 1. Selezione Prodotto con Foto */}
+              <div className="space-y-3">
+                <label className="text-xs font-semibold tracking-wider uppercase text-[#aaa]">1. Seleziona Prodotto:</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {products.map((p) => {
+                    const isSelected = selectedProduct?.id === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => setSelectedProduct(p)}
+                        className={`glass-panel p-4 rounded-2xl cursor-pointer transition-all duration-300 flex items-center gap-4 ${isSelected ? 'border-2 ring-2 ring-offset-2 ring-offset-black' : 'hover:border-white/30'}`}
+                        style={isSelected ? { borderColor: 'var(--accent)', boxShadow: '0 8px 25px var(--accent-glow)' } : {}}
+                      >
+                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
+                          <img src={p.image || 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80'} alt={p.name} className="w-full h-full object-cover" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-medium text-sm truncate">{p.name}</h3>
+                          <p className="text-xs mt-0.5 font-semibold" style={{ color: 'var(--accent)' }}>{p.price}</p>
+                        </div>
+                        <div className={`w-5 h-5 rounded-full border flex items-center justify-center ${isSelected ? 'bg-current border-transparent' : 'border-white/30'}`} style={isSelected ? { backgroundColor: 'var(--accent)', color: '#000' } : {}}>
+                          {isSelected && <Check className="w-3 h-3 font-bold" />}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Selezione Importo (5, 10, 15, 20...) */}
+              <div className="space-y-3">
+                <label className="text-xs font-semibold tracking-wider uppercase text-[#aaa]">2. Scegli Importo:</label>
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2.5">
+                  {amounts.map((amt) => {
+                    const isAmtSelected = selectedAmount === amt;
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setSelectedAmount(amt)}
+                        className={`py-3 rounded-xl font-mono text-xs font-semibold border transition-all ${isAmtSelected ? 'btn-accent scale-105' : 'bg-black/25 border-white/10 hover:border-white/30 text-[#ccc]'}`}
+                      >
+                        € {amt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!selectedProduct}
+                className={`btn-accent w-full py-4 rounded-xl font-semibold text-xs tracking-widest uppercase transition-all ${!selectedProduct ? 'opacity-50 cursor-not-allowed' : ''}`}
+              >
+                Invia Ordine {selectedProduct ? `(€ ${selectedAmount})` : ''}
               </button>
             </form>
           </div>

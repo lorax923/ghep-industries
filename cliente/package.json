@@ -1,6 +1,6 @@
 {
   "name": "ghep-420-cliente",
-  "version": "4.2.0",
+  "version": "4.4.0",
   "private": true,
   "scripts": {
     "dev": "next dev",

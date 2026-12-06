@@ -1,6 +1,3 @@
-'use client';
-import { useState, useEffect } from 'react';
-import { Settings, MessageSquare, ArrowLeft, Send, Sparkles, PackageCheck, ShieldCheck, Sun, Moon, Palette, Share2, Check, Smartphone, Chrome, Compass, Download, PlusSquare, Link2, Plus, Trash2, Edit3 } from 'lucide-react';
 
 const PALETTES = [
   { id: 'gold', name: 'Oro Imperiale', hex: '#C5A059', soft: 'rgba(197, 160, 89, 0.15)', border: 'rgba(197, 160, 89, 0.35)', glow: 'rgba(197, 160, 89, 0.3)' },
@@ -267,7 +264,7 @@ export default function GestoreApp() {
   const [splash, setSplash] = useState(true);
   const [darkMode, setDarkMode] = useState(true);
   const [activePalette, setActivePalette] = useState('gold');
-  const [activeTab, setActiveTab] = useState('orders');
+  const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'products' | 'settings'
   const [activeOrder, setActiveOrder] = useState(null);
   const [messages, setMessages] = useState([
     { sender: 'cliente', text: 'Ciao, ho appena inviato l\'ordine GH-002!', time: '12:24' }
@@ -275,11 +272,12 @@ export default function GestoreApp() {
   const [newMsg, setNewMsg] = useState('');
 
   const [products, setProducts] = useState([
-    { id: '1', name: 'Purple', price: '€ 20' },
-    { id: '2', name: 'Piatella', price: '€ 20' }
+    { id: '1', name: 'Purple', price: '€ 20', image: 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80' },
+    { id: '2', name: 'Piatella', price: '€ 20', image: 'https://images.unsplash.com/photo-1603565816030-6b384e95d510?auto=format&fit=crop&w=400&q=80' }
   ]);
   const [newProdName, setNewProdName] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('');
+  const [newProdImage, setNewProdImage] = useState('');
 
   const presetReplies = [
     "sono occupato",
@@ -332,10 +330,17 @@ export default function GestoreApp() {
   const addProduct = async (e) => {
     e.preventDefault();
     if (!newProdName.trim() || !newProdPrice.trim()) return;
-    const updated = [...products, { id: Date.now().toString(), name: newProdName.trim(), price: newProdPrice.trim() }];
+    const defaultImg = 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80';
+    const updated = [...products, {
+      id: Date.now().toString(),
+      name: newProdName.trim(),
+      price: newProdPrice.trim(),
+      image: newProdImage.trim() || defaultImg
+    }];
     setProducts(updated);
     setNewProdName('');
     setNewProdPrice('');
+    setNewProdImage('');
     try {
       await fetch('/api/store', {
         method: 'POST',
@@ -375,8 +380,8 @@ export default function GestoreApp() {
   };
 
   const incomingOrders = [
-    { id: 'GH-002', client: 'lollo', time: '12:24', items: '5 × Purple' },
-    { id: 'GH-001', client: 'lollo', time: '12:14', items: '1 × Piatella € 20' }
+    { id: 'GH-002', client: 'lollo', time: '12:24', items: '5 × Purple (€ 20)' },
+    { id: 'GH-001', client: 'lollo', time: '12:14', items: '1 × Piatella (€ 20)' }
   ];
 
   if (splash) return <SplashScreen subtitle="PANNELLO DISTRIBUTORE" />;
@@ -466,37 +471,49 @@ export default function GestoreApp() {
           <div className="space-y-6 animate-fade-slide">
             <div>
               <h1 className="text-3xl font-light tracking-wide">Gestione Prodotti</h1>
-              <p className="text-xs text-[#888] mt-1">Aggiungi o rimuovi i prodotti disponibili nel listino.</p>
+              <p className="text-xs text-[#888] mt-1">Aggiungi o rimuovi i prodotti con foto e prezzo dal listino.</p>
             </div>
 
             <div className="glass-panel p-6 rounded-2xl space-y-4">
-              <form onSubmit={addProduct} className="flex flex-col sm:flex-row gap-3">
+              <form onSubmit={addProduct} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <input
                   type="text"
                   value={newProdName}
                   onChange={(e) => setNewProdName(e.target.value)}
-                  placeholder="Nome prodotto (es. Purple)..."
-                  className="flex-1 px-4 py-3 rounded-xl bg-black/25 border border-white/15 text-xs outline-none"
+                  placeholder="Nome (es. Purple)..."
+                  className="px-4 py-3 rounded-xl bg-black/25 border border-white/15 text-xs outline-none"
                 />
                 <input
                   type="text"
                   value={newProdPrice}
                   onChange={(e) => setNewProdPrice(e.target.value)}
                   placeholder="Prezzo (es. € 20)..."
-                  className="w-full sm:w-36 px-4 py-3 rounded-xl bg-black/25 border border-white/15 text-xs outline-none"
+                  className="px-4 py-3 rounded-xl bg-black/25 border border-white/15 text-xs outline-none"
                 />
-                <button type="submit" className="btn-accent px-5 py-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-2">
+                <input
+                  type="text"
+                  value={newProdImage}
+                  onChange={(e) => setNewProdImage(e.target.value)}
+                  placeholder="URL Immagine (opzionale)..."
+                  className="px-4 py-3 rounded-xl bg-black/25 border border-white/15 text-xs outline-none"
+                />
+                <button type="submit" className="btn-accent py-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-2">
                   <Plus className="w-4 h-4" />
                   <span>AGGIUNGI</span>
                 </button>
               </form>
 
-              <div className="space-y-2.5 pt-2">
+              <div className="space-y-3 pt-2">
                 {products.map((p) => (
                   <div key={p.id} className="flex items-center justify-between p-3.5 rounded-xl bg-black/20 border border-white/10 text-xs">
                     <div className="flex items-center gap-3">
-                      <span className="font-medium">{p.name}</span>
-                      <span className="text-[#888]">{p.price}</span>
+                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-black/40 border border-white/10 shrink-0">
+                        <img src={p.image || 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80'} alt={p.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div>
+                        <span className="font-medium">{p.name}</span>
+                        <span className="block text-[#888]">{p.price}</span>
+                      </div>
                     </div>
                     <button
                       onClick={() => removeProduct(p.id)}

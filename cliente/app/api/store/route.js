@@ -23,8 +23,8 @@ export async function GET(request) {
 
     if (type === 'products') {
       const products = (await redis.get(PRODUCTS_KEY)) || [
-        { id: '1', name: 'Purple', price: '€ 20' },
-        { id: '2', name: 'Piatella', price: '€ 20' }
+        { id: '1', name: 'Purple', price: '€ 20', image: 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=400&q=80' },
+        { id: '2', name: 'Piatella', price: '€ 20', image: 'https://images.unsplash.com/photo-1603565816030-6b384e95d510?auto=format&fit=crop&w=400&q=80' }
       ];
       return NextResponse.json({ products });
     }
