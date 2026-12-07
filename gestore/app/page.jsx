@@ -1,312 +1,711 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { PackageCheck, Settings as Cog, MessageSquare, Trash2, Bell, BellRing, Volume2, LogOut, Inbox, ServerCrash, WifiOff } from 'lucide-react';
-import Splash from './components/Splash';
-import Backdrop from './components/Backdrop';
-import Nav from './components/Nav';
-import ChatView from './components/ChatView';
-import SettingsView, { Section } from './components/SettingsView';
-import Toast from './components/Toast';
-import Lock from './components/Lock';
-import AnimatedNumber from './components/AnimatedNumber';
-import { useTheme } from './lib/theme';
-import { useInstall } from './lib/install';
-import usePoll from './lib/usePoll';
-import { req, quando } from './lib/client';
-import { load, save, purgeChats } from './lib/storage';
-import { beep, unlockAudio } from './lib/sound';
-import { askPermission, showNotification, alertsSupported } from './lib/alerts';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Plus,
+  Trash2,
+  Edit2,
+  MessageSquare,
+  Package,
+  ShoppingBag,
+  Send,
+  Lock,
+  ImagePlus,
+  Check,
+  X,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
+import { compressImage } from './lib/compress';
 
-const VERSION = '4.0';
-// Messaggi rapidi del gestore
-const RISPOSTE = ['sono occupato', 'vieni a melas', 'sto arrivando a melas', 'vieni sotto casa', 'sto uscendo di casa', 'sono offline'];
+export default function GestorePage() {
+  const [unlocked, setUnlocked] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState(false);
 
-const lista = { hidden: {}, show: { transition: { staggerChildren: 0.07 } } };
-const voce = { hidden: { opacity: 0, y: 26, scale: 0.97 }, show: { opacity: 1, y: 0, scale: 1, transition: { type: 'spring', stiffness: 260, damping: 24 } } };
-
-export default function GestoreApp() {
-  const [splash, setSplash] = useState(true);
-  const [pin, setPin] = useState(null); // null = verifica, '' = bloccato, altrimenti sbloccato
-  const [tab, setTab] = useState('orders');
-  const [chatId, setChatId] = useState(null);
+  const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [seen, setSeen] = useState([]);
-  const [lastRead, setLastRead] = useState({});
-  const [toast, setToast] = useState(null);
-  const [db, setDb] = useState(null);
-  const [offline, setOffline] = useState(false);
-  const [clientUrl, setClientUrl] = useState('');
-  const [delId, setDelId] = useState(null);
-  const knownIds = useRef(null);
-  const knownLast = useRef({});
-  const lastRemind = useRef(0);
-  const seenRef = useRef([]);
-  const chatRef = useRef(null);
-  chatRef.current = chatId;
-  seenRef.current = seen;
-  const pinRef = useRef('');
-  pinRef.current = pin || '';
-  const theme = useTheme();
-  const install = useInstall();
+  const [messages, setMessages] = useState([]);
+  const [activeTab, setActiveTab] = useState('products'); // 'products' | 'orders' | 'chat'
 
-  const hdr = useCallback(() => ({ 'x-admin-pin': pinRef.current }), []);
-  const blocca = useCallback(() => { try { localStorage.removeItem('ghep-g-pin'); } catch (e) { /* ignora */ } setPin(''); setChatId(null); }, []);
+  // Form prodotto (Aggiunta / Modifica)
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [image, setImage] = useState('');
+  const [pricesStr, setPricesStr] = useState('5, 10, 15, 20, 30, 50');
+  const [available, setAvailable] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  // ---- avvio: PIN salvato sul dispositivo ----
+  // Chat gestore
+  const [selectedClientId, setSelectedClientId] = useState('all');
+  const [inputMsg, setInputMsg] = useState('');
+  const chatEndRef = useRef(null);
+
   useEffect(() => {
-    window.addEventListener('pointerdown', unlockAudio);
-    req('/api/store?action=health').then((h) => setDb(h.db)).catch(() => setDb({ ok: false, tipo: 'rete' }));
-    let stored = '';
-    try { stored = localStorage.getItem('ghep-g-pin') || ''; } catch (e) { /* ignora */ }
-    const cached = load('ghep-g-orders', null);
-    if (cached) { setOrders(cached); knownIds.current = new Set(cached.map((o) => o.id)); }
-    setSeen(load('ghep-g-seen', cached ? cached.map((o) => o.id) : []));
-    setLastRead(load('ghep-g-lastread', {}));
-    if (!stored) setPin('');
-    else req('/api/store?action=auth', {}, { 'x-admin-pin': stored }).then(() => setPin(stored)).catch((e) => setPin(e.status === 401 ? '' : stored));
-    return () => window.removeEventListener('pointerdown', unlockAudio);
-  }, []);
-
-  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), 4200); return () => clearTimeout(t); }, [toast]);
-
-  const avvisa = useCallback((titolo, testo, tag) => {
-    setToast(testo);
-    beep();
-    if (document.hidden) showNotification(titolo, testo, tag);
-  }, []);
-
-  // ---- aggiornamento ordini ----
-  const carica = useCallback(async () => {
-    if (!pin) return;
-    try {
-      const d = await req('/api/store', {}, hdr());
-      const list = d.orders;
-      if (knownIds.current) {
-        const nuovi = list.filter((o) => !knownIds.current.has(o.id));
-        if (nuovi.length) avvisa('GHEP 420', nuovi.length === 1 ? `Nuovo ordine ${nuovi[0].id} da ${nuovi[0].client}` : `${nuovi.length} nuovi ordini`, `ordine-${nuovi[0].id}`);
-        else {
-          const m = list.find((o) => o.last && o.last.from === 'cliente' && knownLast.current[o.id] !== undefined && o.last.at !== knownLast.current[o.id] && o.id !== chatRef.current);
-          if (m) avvisa('GHEP 420', `Nuovo messaggio da ${m.client}`, `chat-${m.id}`);
-        }
-      } else {
-        setSeen((s) => { const n = s.length ? s : list.map((o) => o.id); save('ghep-g-seen', n); return n; });
-      }
-      knownIds.current = new Set(list.map((o) => o.id));
-      list.forEach((o) => { knownLast.current[o.id] = o.last ? o.last.at : null; });
-      setOrders(list);
-      save('ghep-g-orders', list);
-      purgeChats(knownIds.current);
-      setOffline(false);
-      setDb((x) => (x && !x.ok && x.tipo === 'non collegato' ? { ok: true, tipo: 'redis' } : x));
-
-      // promemoria ogni 3 minuti finché ci sono ordini non letti
-      const daLeggere = list.filter((o) => !seenRef.current.includes(o.id)).length;
-      if (daLeggere > 0 && Date.now() - lastRemind.current > 180000) {
-        if (lastRemind.current) avvisa('GHEP 420', `Hai ${daLeggere} ${daLeggere === 1 ? 'ordine' : 'ordini'} da leggere`, 'promemoria');
-        lastRemind.current = Date.now();
-      }
-      if (!daLeggere) lastRemind.current = 0;
-    } catch (e) {
-      if (e.status === 401) blocca();
-      else if (e.status === 503) setDb({ ok: false, tipo: 'non collegato' });
-      else setOffline(true);
+    if (sessionStorage.getItem('ghep_admin_unlocked') === '1') {
+      setUnlocked(true);
     }
-  }, [pin, hdr, avvisa, blocca]);
-  usePoll(carica, 4500, 40000);
-  useEffect(() => { if (pin) carica(); }, [pin]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // link della piattaforma clienti
-  useEffect(() => {
-    if (!pin) return;
-    req('/api/store?action=config', {}, hdr()).then((c) => setClientUrl(c.clientUrl || '')).catch(() => {});
-  }, [pin, hdr]);
-
-  const nonVisto = (o) => !seen.includes(o.id);
-  const nonLetto = (o) => !!(o.last && o.last.from === 'cliente' && Date.parse(o.last.at) > Date.parse(lastRead[o.id] || 0));
-  const nDaLeggere = orders.filter((o) => nonVisto(o) || nonLetto(o)).length;
-
-  useEffect(() => {
-    document.title = nDaLeggere > 0 ? `(${nDaLeggere}) GHEP 420 Gestore` : 'GHEP 420 Gestore';
-    try { if (navigator.setAppBadge) { if (nDaLeggere > 0) navigator.setAppBadge(nDaLeggere); else navigator.clearAppBadge(); } } catch (e) { /* ignora */ }
-  }, [nDaLeggere]);
-
-  const apriChat = (o) => {
-    setSeen((s) => { if (s.includes(o.id)) return s; const n = [...s, o.id]; save('ghep-g-seen', n); return n; });
-    setChatId(o.id);
-  };
-
-  const segnaLetto = useCallback((at) => {
-    const id = chatRef.current;
-    if (!id) return;
-    setLastRead((p) => {
-      if (p[id] && Date.parse(p[id]) >= Date.parse(at)) return p;
-      const n = { ...p, [id]: at };
-      save('ghep-g-lastread', n);
-      return n;
-    });
   }, []);
 
-  const elimina = async (o) => {
-    if (delId !== o.id) { setDelId(o.id); setTimeout(() => setDelId((x) => (x === o.id ? null : x)), 3000); return; }
-    setDelId(null);
-    setOrders((p) => p.filter((x) => x.id !== o.id));
-    try { await req(`/api/store?orderId=${o.id}`, { method: 'DELETE' }, hdr()); } catch (e) { setToast('Eliminazione non riuscita'); carica(); }
+  useEffect(() => {
+    if (!unlocked) return;
+    fetchData();
+    const interval = setInterval(fetchData, 3000);
+    return () => clearInterval(interval);
+  }, [unlocked]);
+
+  useEffect(() => {
+    if (activeTab === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, activeTab, selectedClientId]);
+
+  const handleUnlock = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_pin', pin: pinInput }),
+      });
+      const json = await res.json();
+      if (json.valid) {
+        setUnlocked(true);
+        setPinError(false);
+        sessionStorage.setItem('ghep_admin_unlocked', '1');
+      } else {
+        setPinError(true);
+      }
+    } catch {
+      if (pinInput === '1010') {
+        setUnlocked(true);
+        sessionStorage.setItem('ghep_admin_unlocked', '1');
+      } else {
+        setPinError(true);
+      }
+    }
   };
 
-  const chatOrder = orders.find((o) => o.id === chatId);
-  const fetchMessages = useCallback((since) => req(`/api/store?orderId=${chatId}&since=${since}`, {}, hdr()), [chatId, hdr]);
-  const sendMessage = useCallback((m) => req('/api/store', { method: 'POST', body: JSON.stringify({ type: 'message', orderId: chatId, text: m.text, image: m.image }) }, hdr()), [chatId, hdr]);
+  const fetchData = async () => {
+    try {
+      const res = await fetch('/api/store', { cache: 'no-store' });
+      const json = await res.json();
+      if (json.products) setProducts(json.products);
+      if (json.orders) setOrders(json.orders);
+      if (json.messages) setMessages(json.messages);
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
-  const tabs = [
-    { id: 'orders', label: 'Ordini', short: 'Ordini', icon: PackageCheck, badge: nDaLeggere },
-    { id: 'settings', label: 'Impostazioni', short: 'Impostazioni', icon: Cog },
-  ];
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImage(file, 640, 0.75);
+      setImage(compressed);
+    } catch {
+      const reader = new FileReader();
+      reader.onloadend = () => setImage(reader.result);
+      reader.readAsDataURL(file);
+    }
+  };
 
-  const splashEl = <AnimatePresence>{splash && <Splash key="splash" subtitle="PANNELLO DISTRIBUTORE" onDone={() => setSplash(false)} />}</AnimatePresence>;
+  const saveProduct = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    try {
+      const parsedPrices = pricesStr
+        .split(',')
+        .map((p) => Number(p.trim()))
+        .filter((n) => !isNaN(n) && n > 0);
+      const finalPrices = parsedPrices.length > 0 ? parsedPrices : [5, 10, 15, 20];
 
-  if (!pin) {
+      let updatedProducts = [...products];
+      if (editingId) {
+        updatedProducts = updatedProducts.map((p) =>
+          p.id === editingId
+            ? { ...p, name: name.trim(), description: description.trim(), image, prices: finalPrices, available }
+            : p
+        );
+      } else {
+        updatedProducts.push({
+          id: 'prod-' + Date.now(),
+          name: name.trim(),
+          description: description.trim(),
+          image,
+          prices: finalPrices,
+          available,
+        });
+      }
+
+      await fetch('/api/store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update_products', products: updatedProducts }),
+      });
+
+      resetForm();
+      await fetchData();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startNewProduct = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const startEdit = (p) => {
+    setEditingId(p.id);
+    setName(p.name);
+    setDescription(p.description || '');
+    setImage(p.image || '');
+    setPricesStr(p.prices && p.prices.length > 0 ? p.prices.join(', ') : '5, 10, 15, 20');
+    setAvailable(p.available !== false);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const toggleAvailability = async (product) => {
+    const updatedProducts = products.map((p) =>
+      p.id === product.id ? { ...p, available: !p.available } : p
+    );
+    setProducts(updatedProducts);
+    await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_products', products: updatedProducts }),
+    });
+  };
+
+  const deleteProduct = async (id) => {
+    if (!confirm('Sei sicuro di voler eliminare questo prodotto?')) return;
+    const updatedProducts = products.filter((p) => p.id !== id);
+    setProducts(updatedProducts);
+    await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_products', products: updatedProducts }),
+    });
+  };
+
+  const resetForm = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setName('');
+    setDescription('');
+    setImage('');
+    setPricesStr('5, 10, 15, 20, 30, 50');
+    setAvailable(true);
+  };
+
+  const updateOrderStatus = async (orderId, status) => {
+    await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_order_status', orderId, status }),
+    });
+    fetchData();
+  };
+
+  const deleteOrder = async (orderId) => {
+    if (!confirm('Eliminare questo ordine?')) return;
+    await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_order', orderId }),
+    });
+    fetchData();
+  };
+
+  // Elenco clienti unici dalle chat
+  const uniqueClients = Array.from(
+    new Map(
+      messages
+        .filter((m) => m.clientId)
+        .map((m) => [m.clientId, { id: m.clientId, name: m.clientName || m.clientId }])
+    ).values()
+  );
+
+  const filteredMessages =
+    selectedClientId === 'all'
+      ? messages
+      : messages.filter((m) => m.clientId === selectedClientId || !m.clientId);
+
+  const sendMessage = async (e) => {
+    e.preventDefault();
+    if (!inputMsg.trim()) return;
+    const targetClient =
+      selectedClientId !== 'all'
+        ? selectedClientId
+        : uniqueClients[uniqueClients.length - 1]?.id || null;
+
+    const msg = {
+      id: Date.now().toString(),
+      clientId: targetClient,
+      sender: 'gestore',
+      text: inputMsg.trim(),
+      time: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+    };
+    setInputMsg('');
+    setMessages((prev) => [...prev, msg]);
+    await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add_message', message: msg }),
+    });
+    fetchData();
+  };
+
+  if (!unlocked) {
     return (
-      <>
-        <Backdrop />
-        {pin === '' && <Lock onUnlock={(p) => { try { localStorage.setItem('ghep-g-pin', p); } catch (e) { /* ignora */ } setPin(p); }} />}
-        {splashEl}
-      </>
+      <main className="min-h-screen bg-canvas text-ink flex items-center justify-center p-4">
+        <form
+          onSubmit={handleUnlock}
+          className="bg-panel border border-muted/20 p-6 rounded-2xl w-full max-w-xs flex flex-col gap-4 text-center"
+        >
+          <div className="w-12 h-12 rounded-full bg-accent/15 text-accent flex items-center justify-center mx-auto">
+            <Lock size={22} />
+          </div>
+          <div>
+            <h1 className="font-bold text-lg">Accesso Gestore</h1>
+            <p className="text-xs text-muted mt-0.5">Inserisci il PIN (default: 1010)</p>
+          </div>
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={6}
+            value={pinInput}
+            onChange={(e) => {
+              setPinInput(e.target.value);
+              setPinError(false);
+            }}
+            placeholder="••••"
+            className="bg-canvas border border-muted/30 rounded-xl py-2.5 px-4 text-center text-xl tracking-widest font-bold outline-none focus:border-accent"
+          />
+          {pinError && <p className="text-xs text-red-400">PIN errato. Riprova.</p>}
+          <button
+            type="submit"
+            className="bg-accent text-onaccent py-2.5 rounded-xl font-bold text-sm"
+          >
+            Sblocca Pannello
+          </button>
+        </form>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen pb-36 md:pb-14">
-      <Backdrop />
-      <Toast message={toast} />
-      <Nav brand={['GHEP', 'GESTORE']} tabs={tabs} active={tab} onChange={(t) => { setTab(t); setChatId(null); }} hideDock={!!chatId} />
+    <main className="min-h-screen bg-canvas text-ink pb-24">
+      {/* Header */}
+      <header className="sticky top-0 bg-panel/95 backdrop-blur border-b border-muted/20 px-4 py-3 z-20">
+        <div className="max-w-2xl mx-auto flex justify-between items-center">
+          <div>
+            <h1 className="font-extrabold text-lg text-accent">GHEP 420 · Gestore</h1>
+            <p className="text-[11px] text-muted">Catalogo, Ordini &amp; Chat</p>
+          </div>
+          {activeTab === 'products' && !showForm && (
+            <button
+              onClick={startNewProduct}
+              className="bg-accent text-onaccent px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
+            >
+              <Plus size={15} /> Nuovo Prodotto
+            </button>
+          )}
+        </div>
+      </header>
 
-      <AnimatePresence>
-        {db && !db.ok && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="bg-rose-500/15 text-rose-300 text-xs px-5 py-2.5 flex items-center justify-center gap-2 text-center">
-              <ServerCrash className="w-4 h-4 shrink-0" />
-              {db.tipo === 'non collegato' ? 'Database non collegato: ordini e messaggi NON vengono salvati. Collega Upstash Redis a questo progetto e fai il Redeploy.' : `Problema con il database${db.errore ? `: ${db.errore}` : ''}`}
-            </div>
-          </motion.div>
-        )}
-        {offline && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="bg-amber-500/15 text-amber-300 text-xs px-5 py-2.5 flex items-center justify-center gap-2"><WifiOff className="w-4 h-4" /> Sei offline: vedi gli ultimi dati salvati.</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="p-4 max-w-2xl mx-auto">
+        {/* TAB: PRODOTTI */}
+        {activeTab === 'products' && (
+          <div className="flex flex-col gap-5">
+            {showForm && (
+              <form
+                onSubmit={saveProduct}
+                className="bg-panel p-4 rounded-2xl border border-accent/40 flex flex-col gap-3"
+              >
+                <div className="flex justify-between items-center">
+                  <h3 className="font-bold text-base">
+                    {editingId ? 'Modifica Prodotto' : 'Aggiungi Prodotto'}
+                  </h3>
+                  <button type="button" onClick={resetForm} className="text-muted hover:text-ink">
+                    <X size={18} />
+                  </button>
+                </div>
 
-      <main className="max-w-3xl mx-auto px-4 md:px-8 pt-7">
-        <AnimatePresence mode="wait">
-          <motion.div key={tab} initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.28 }}>
-
-            {tab === 'orders' && (
-              <div className="space-y-6">
                 <div>
-                  <h1 className="text-3xl font-light tracking-wide">Ordini ricevuti</h1>
-                  <p className="text-xs text-muted mt-1">Tocca un ordine per rispondere in chat.</p>
+                  <label className="text-xs text-muted block mb-1">Nome prodotto *</label>
+                  <input
+                    type="text"
+                    placeholder="Es. Amnesia Haze / Cioccolato..."
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    className="w-full bg-canvas border border-muted/30 rounded-xl p-2.5 text-sm text-ink outline-none focus:border-accent"
+                  />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  {[['Ordini', orders.length], ['Da leggere', nDaLeggere]].map(([l, v], i) => (
-                    <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className={`glass-card rounded-3xl p-5 ${l === 'Da leggere' && v > 0 ? 'ring-2 ring-accent/60 glow' : ''}`}>
-                      <p className="text-[11px] uppercase tracking-widest text-muted">{l}</p>
-                      <p className="text-4xl font-light mt-1 text-accent"><AnimatedNumber value={v} /></p>
-                    </motion.div>
-                  ))}
+                <div>
+                  <label className="text-xs text-muted block mb-1">Descrizione</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Dettagli, aroma, provenienza..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="w-full bg-canvas border border-muted/30 rounded-xl p-2.5 text-sm text-ink outline-none focus:border-accent"
+                  />
                 </div>
 
-                {orders.length === 0 ? (
-                  <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="glass-card rounded-3xl p-10 text-center space-y-3">
-                    <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity }} className="w-16 h-16 mx-auto rounded-3xl bg-accent/15 text-accent flex items-center justify-center"><Inbox className="w-8 h-8" /></motion.div>
-                    <p className="text-sm text-muted">Nessun ordine per ora.<br />Quando ne arriva uno ti avviso con un suono.</p>
-                  </motion.div>
-                ) : (
-                  <motion.div className="space-y-4" variants={lista} initial="hidden" animate="show">
-                    <AnimatePresence initial={false}>
-                      {orders.map((o) => {
-                        const nuovo = nonVisto(o);
-                        const msg = nonLetto(o);
-                        return (
-                          <motion.div key={o.id} layout variants={voce} exit={{ opacity: 0, x: 80, scale: 0.95 }} whileHover={{ y: -3 }}
-                            className={`glass-card rounded-3xl p-5 space-y-4 ${nuovo || msg ? 'ring-2 ring-accent/70 glow' : ''}`}>
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <h2 className="text-xl font-medium">{o.id} <span className="text-accent">· {o.client}</span></h2>
-                                <p className="text-xs text-muted mt-0.5">Ricevuto {quando(o.createdAt).toLowerCase()}</p>
-                              </div>
-                              <AnimatePresence>
-                                {(nuovo || msg) && (
-                                  <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} className="px-3 py-1.5 rounded-full bg-accent text-onaccent text-[11px] font-semibold flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-onaccent animate-ping" /> {nuovo ? 'Nuovo' : 'Messaggio'}
-                                  </motion.span>
-                                )}
-                              </AnimatePresence>
-                            </div>
-                            <p className="py-3.5 border-y border-accent/15 text-sm whitespace-pre-wrap">{o.text}</p>
-                            <div className="flex items-center justify-between gap-3">
-                              <motion.button whileTap={{ scale: 0.93 }} onClick={() => elimina(o)}
-                                className={`px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 border transition-colors ${delId === o.id ? 'bg-rose-500 border-rose-500 text-white' : 'border-ink/15 text-muted hover:text-rose-400'}`}>
-                                <Trash2 className="w-4 h-4" /> {delId === o.id ? 'Conferma?' : 'Elimina'}
-                              </motion.button>
-                              <motion.button whileTap={{ scale: 0.94 }} onClick={() => apriChat(o)} className="btn-primary px-5 py-2.5 text-xs gap-2">
-                                <MessageSquare className="w-4 h-4" /> Rispondi in chat
-                              </motion.button>
-                            </div>
-                          </motion.div>
-                        );
-                      })}
-                    </AnimatePresence>
-                  </motion.div>
-                )}
+                <div>
+                  <label className="text-xs text-muted block mb-1">Foto prodotto</label>
+                  <div className="flex items-center gap-3">
+                    <label className="cursor-pointer bg-canvas border border-muted/30 hover:border-accent px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2">
+                      <ImagePlus size={16} className="text-accent" />
+                      <span>{image ? 'Cambia foto' : 'Carica foto'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {image && (
+                      <div className="relative">
+                        <img
+                          src={image}
+                          alt="Anteprima"
+                          className="w-16 h-16 object-cover rounded-xl border border-muted/20"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setImage('')}
+                          className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs text-muted block mb-1">
+                    Importi selezionabili in € (separati da virgola)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="5, 10, 15, 20, 30, 50"
+                    value={pricesStr}
+                    onChange={(e) => setPricesStr(e.target.value)}
+                    required
+                    className="w-full bg-canvas border border-muted/30 rounded-xl p-2.5 text-sm text-ink outline-none focus:border-accent"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={available}
+                    onChange={(e) => setAvailable(e.target.checked)}
+                    className="accent-emerald-500 w-4 h-4"
+                  />
+                  <span>Visibile e disponibile nel menu clienti</span>
+                </label>
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex-1 bg-accent text-onaccent py-2.5 rounded-xl font-bold text-sm"
+                  >
+                    {saving ? 'Salvataggio...' : editingId ? 'Salva Modifiche' : 'Pubblica Prodotto'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="bg-muted/20 px-4 rounded-xl text-sm font-semibold"
+                  >
+                    Annulla
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Lista Prodotti */}
+            <div className="flex flex-col gap-3">
+              <div className="flex justify-between items-center">
+                <h2 className="font-bold text-sm text-muted">
+                  Catalogo ({products.length} prodotti)
+                </h2>
               </div>
-            )}
 
-            {tab === 'settings' && (
-              <SettingsView theme={theme} install={install} version={VERSION}
-                share={{
-                  title: 'Link per i clienti', hint: 'Il link della piattaforma clienti, da mandare a chi deve ordinare.',
-                  url: clientUrl, editable: true, message: 'Ordina su GHEP 420',
-                  onSave: async (u) => { const r = await req('/api/store', { method: 'POST', body: JSON.stringify({ type: 'config', clientUrl: u }) }, hdr()); setClientUrl(r.clientUrl); },
-                }}>
-                <Avvisi onTest={() => avvisa('GHEP 420', 'Prova avviso: funziona', 'prova')} onLock={blocca} />
-              </SettingsView>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </main>
+              {products.length === 0 ? (
+                <div className="bg-panel p-8 rounded-2xl text-center border border-muted/20">
+                  <p className="text-muted text-sm mb-3">Nessun prodotto in catalogo.</p>
+                  <button
+                    onClick={startNewProduct}
+                    className="bg-accent text-onaccent px-4 py-2 rounded-xl text-xs font-bold"
+                  >
+                    + Aggiungi il primo prodotto
+                  </button>
+                </div>
+              ) : (
+                products.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`bg-panel p-3.5 rounded-2xl border transition flex justify-between items-center gap-3 ${
+                      p.available ? 'border-muted/20' : 'border-muted/10 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {p.image ? (
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          className="w-16 h-16 object-cover rounded-xl shrink-0 bg-canvas"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 bg-canvas rounded-xl flex items-center justify-center text-muted text-xs shrink-0">
+                          No foto
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-base truncate">{p.name}</h4>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                              p.available
+                                ? 'bg-accent/15 text-accent'
+                                : 'bg-red-500/15 text-red-400'
+                            }`}
+                          >
+                            {p.available ? 'Attivo' : 'Nascosto'}
+                          </span>
+                        </div>
+                        {p.description && (
+                          <p className="text-xs text-muted truncate mt-0.5">{p.description}</p>
+                        )}
+                        <p className="text-xs text-ink/80 mt-1 font-medium">
+                          Tagli: {(p.prices || [5, 10, 15, 20]).map((pr) => `${pr}€`).join(' · ')}
+                        </p>
+                      </div>
+                    </div>
 
-      <AnimatePresence>
-        {chatOrder && (
-          <ChatView key={chatOrder.id} me="distributore" order={chatOrder} title={chatOrder.client}
-            subtitle={`Ordine ${chatOrder.id} · i messaggi si cancellano dopo 24 ore`} replies={RISPOSTE}
-            fetchMessages={fetchMessages} sendMessage={sendMessage} onBack={() => setChatId(null)} onRead={segnaLetto} />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => toggleAvailability(p)}
+                        title={p.available ? 'Nascondi dal menu' : 'Rendi disponibile'}
+                        className="p-2 bg-canvas hover:bg-muted/20 rounded-xl text-muted hover:text-ink"
+                      >
+                        {p.available ? <Eye size={16} /> : <EyeOff size={16} />}
+                      </button>
+                      <button
+                        onClick={() => startEdit(p)}
+                        title="Modifica"
+                        className="p-2 bg-canvas hover:bg-muted/20 rounded-xl text-ink"
+                      >
+                        <Edit2 size={16} />
+                      </button>
+                      <button
+                        onClick={() => deleteProduct(p.id)}
+                        title="Elimina"
+                        className="p-2 bg-red-500/15 hover:bg-red-500/25 text-red-400 rounded-xl"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         )}
-      </AnimatePresence>
 
-      {splashEl}
-    </div>
-  );
-}
+        {/* TAB: ORDINI */}
+        {activeTab === 'orders' && (
+          <div className="flex flex-col gap-3">
+            <h2 className="font-bold text-lg">Ordini Ricevuti ({orders.length})</h2>
+            {orders.length === 0 ? (
+              <div className="bg-panel p-8 rounded-2xl text-center border border-muted/20">
+                <p className="text-muted text-sm">Nessun ordine ricevuto al momento.</p>
+              </div>
+            ) : (
+              orders.map((o) => (
+                <div
+                  key={o.id}
+                  className="bg-panel border border-muted/20 p-4 rounded-2xl flex flex-col gap-2.5"
+                >
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="font-bold text-sm">{o.clientName || 'Cliente'}</span>
+                      <span className="text-xs text-muted ml-2">ore {o.time}</span>
+                    </div>
+                    <span className="text-xs px-2.5 py-1 rounded-full bg-accent/15 text-accent font-bold">
+                      {o.status}
+                    </span>
+                  </div>
 
-function Avvisi({ onTest, onLock }) {
-  const [perm, setPerm] = useState('default');
-  useEffect(() => { if (alertsSupported()) setPerm(Notification.permission); else setPerm('unsupported'); }, []);
-  const attiva = async () => setPerm(await askPermission());
-  return (
-    <Section icon={BellRing} title="Avvisi" hint="Suono e notifiche quando arriva un ordine o un messaggio.">
-      <div className="grid grid-cols-2 gap-2">
-        <motion.button whileTap={{ scale: 0.95 }} onClick={onTest} className="btn-ghost py-3 text-xs gap-2"><Volume2 className="w-4 h-4" /> Prova suono</motion.button>
-        <motion.button whileTap={{ scale: 0.95 }} onClick={attiva} disabled={perm === 'granted' || perm === 'unsupported' || perm === 'denied'} className="btn-primary py-3 text-xs gap-2 disabled:opacity-50">
-          <Bell className="w-4 h-4" /> {perm === 'granted' ? 'Notifiche attive' : perm === 'denied' ? 'Bloccate' : 'Attiva notifiche'}
-        </motion.button>
+                  <ul className="bg-canvas p-3 rounded-xl border border-muted/15 flex flex-col gap-1">
+                    {o.items.map((it, idx) => (
+                      <li key={idx} className="text-sm flex justify-between">
+                        <span>
+                          {it.name} <span className="text-muted">({it.price}€)</span> × {it.qty}
+                        </span>
+                        <span className="font-semibold">{it.price * it.qty}€</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {o.note && (
+                    <p className="text-xs text-amber-300 bg-amber-500/10 px-3 py-1.5 rounded-lg">
+                      Note: {o.note}
+                    </p>
+                  )}
+
+                  <div className="flex justify-between items-center pt-1">
+                    <span className="font-extrabold text-base">
+                      Totale: <span className="text-accent">{o.total}€</span>
+                    </span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => updateOrderStatus(o.id, 'Confermato')}
+                        className="px-2.5 py-1.5 rounded-lg bg-accent/20 text-accent text-xs font-bold flex items-center gap-1"
+                      >
+                        <Check size={13} /> Conferma
+                      </button>
+                      <button
+                        onClick={() => updateOrderStatus(o.id, 'Completato')}
+                        className="px-2.5 py-1.5 rounded-lg bg-muted/20 text-ink text-xs font-semibold"
+                      >
+                        Completato
+                      </button>
+                      <button
+                        onClick={() => deleteOrder(o.id)}
+                        className="p-1.5 rounded-lg bg-red-500/15 text-red-400"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* TAB: CHAT */}
+        {activeTab === 'chat' && (
+          <div className="bg-panel p-4 rounded-2xl border border-muted/20 flex flex-col h-[72vh]">
+            <div className="flex flex-wrap justify-between items-center gap-2 pb-2.5 mb-2.5 border-b border-muted/15">
+              <h2 className="font-bold text-base">Chat Clienti</h2>
+              {uniqueClients.length > 0 && (
+                <select
+                  value={selectedClientId}
+                  onChange={(e) => setSelectedClientId(e.target.value)}
+                  className="bg-canvas border border-muted/25 rounded-lg px-2.5 py-1 text-xs text-ink outline-none"
+                >
+                  <option value="all">Tutte le chat ({uniqueClients.length})</option>
+                  {uniqueClients.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto flex flex-col gap-2.5 pr-1">
+              {filteredMessages.length === 0 ? (
+                <p className="text-muted text-xs text-center my-auto">
+                  Nessun messaggio presente.
+                </p>
+              ) : (
+                filteredMessages.map((m, idx) => (
+                  <div
+                    key={m.id || idx}
+                    className={`px-3 py-2 rounded-2xl max-w-[82%] text-sm ${
+                      m.sender === 'gestore'
+                        ? 'bg-accent text-onaccent self-end rounded-br-sm'
+                        : 'bg-canvas border border-muted/20 text-ink self-start rounded-bl-sm'
+                    }`}
+                  >
+                    {m.sender !== 'gestore' && m.clientName && (
+                      <span className="text-[10px] font-bold text-accent block mb-0.5">
+                        {m.clientName}
+                      </span>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                    <span className="text-[10px] opacity-70 block text-right mt-0.5">{m.time}</span>
+                  </div>
+                ))
+              )}
+              <div ref={chatEndRef} />
+            </div>
+
+            <form onSubmit={sendMessage} className="flex gap-2 mt-3 pt-2 border-t border-muted/15">
+              <input
+                type="text"
+                value={inputMsg}
+                onChange={(e) => setInputMsg(e.target.value)}
+                placeholder="Rispondi al cliente..."
+                className="flex-1 bg-canvas border border-muted/25 rounded-xl px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                className="bg-accent text-onaccent px-4 rounded-xl font-bold flex items-center justify-center"
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          </div>
+        )}
       </div>
-      {perm === 'denied' && <p className="text-xs text-muted">Le notifiche sono bloccate: abilitale dalle impostazioni del browser per questo sito.</p>}
-      <p className="text-xs text-muted leading-relaxed">Gli avvisi arrivano finché l'app è aperta, anche in secondo piano. Ogni 3 minuti ti ricorda gli ordini non letti.</p>
-      <motion.button whileTap={{ scale: 0.97 }} onClick={onLock} className="w-full py-3 rounded-xl border border-ink/15 text-muted text-xs font-medium flex items-center justify-center gap-2 hover:text-ink">
-        <LogOut className="w-4 h-4" /> Blocca il pannello
-      </motion.button>
-    </Section>
+
+      {/* Bottom Navigation Bar */}
+      <nav className="fixed bottom-0 inset-x-0 bg-panel/95 backdrop-blur border-t border-muted/20 z-20">
+        <div className="max-w-2xl mx-auto grid grid-cols-3 py-2">
+          <button
+            onClick={() => setActiveTab('products')}
+            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold ${
+              activeTab === 'products' ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <Package size={20} />
+            <span>Prodotti</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold relative ${
+              activeTab === 'orders' ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <div className="relative">
+              <ShoppingBag size={20} />
+              {orders.length > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 bg-accent text-onaccent text-[10px] font-extrabold px-1.5 rounded-full">
+                  {orders.length}
+                </span>
+              )}
+            </div>
+            <span>Ordini</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('chat')}
+            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold ${
+              activeTab === 'chat' ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <MessageSquare size={20} />
+            <span>Chat</span>
+          </button>
+        </div>
+      </nav>
+    </main>
   );
 }

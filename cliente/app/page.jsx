@@ -1,321 +1,508 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Package, PlusCircle, Settings as Cog, MessageSquare, Send, Check, Pencil, Trash2, Repeat, WifiOff, ServerCrash } from 'lucide-react';
-import Splash from './components/Splash';
-import Backdrop from './components/Backdrop';
-import Nav from './components/Nav';
-import ChatView from './components/ChatView';
-import SettingsView, { Section } from './components/SettingsView';
-import Toast from './components/Toast';
-import { useTheme } from './lib/theme';
-import { useInstall } from './lib/install';
-import usePoll from './lib/usePoll';
-import { req, quando } from './lib/client';
-import { load, save, newId, purgeChats, wipeChats } from './lib/storage';
-import { beep, unlockAudio } from './lib/sound';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ShoppingBag,
+  MessageSquare,
+  Plus,
+  Minus,
+  Send,
+  CheckCircle2,
+  Package,
+  Trash2,
+  User,
+} from 'lucide-react';
 
-const VERSION = '4.0';
-const lista = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
-const voce = { hidden: { opacity: 0, y: 26, scale: 0.97 }, show: { opacity: 1, y: 0, scale: 1, transition: { type: 'spring', stiffness: 260, damping: 24 } } };
-
-function Spunta() {
-  return (
-    <svg viewBox="0 0 52 52" className="w-24 h-24" fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <motion.circle cx="26" cy="26" r="23" stroke="rgb(var(--accent))" strokeWidth="2.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.6 }} />
-      <motion.path d="M14 27 l8 8 l16 -17" stroke="rgb(var(--accent))" strokeWidth="3.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, delay: 0.5 }} />
-    </svg>
-  );
-}
-
-export default function ClienteApp() {
-  const [splash, setSplash] = useState(true);
-  const [clientId, setClientId] = useState('');
-  const [name, setName] = useState('');
-  const [tab, setTab] = useState('orders');
-  const [chatId, setChatId] = useState(null);
+export default function ClientePage() {
+  const [products, setProducts] = useState([]);
+  const [cart, setCart] = useState({});
+  const [customAmounts, setCustomAmounts] = useState({});
+  const [messages, setMessages] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [lastRead, setLastRead] = useState({});
-  const [toast, setToast] = useState(null);
-  const [db, setDb] = useState(null);
-  const [offline, setOffline] = useState(false);
-  const [shareUrl, setShareUrl] = useState('');
-  const known = useRef({});
-  const chatRef = useRef(null);
-  chatRef.current = chatId;
-  const theme = useTheme();
-  const install = useInstall();
+  const [inputMsg, setInputMsg] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [note, setNote] = useState('');
+  const [activeTab, setActiveTab] = useState('menu'); // 'menu' | 'cart' | 'chat'
+  const [sendingOrder, setSendingOrder] = useState(false);
+  const [orderSuccess, setOrderSuccess] = useState(false);
+  const chatEndRef = useRef(null);
 
-  // ---- avvio: riconosce il dispositivo e recupera i dati salvati ----
   useEffect(() => {
-    let id = '';
-    try { id = localStorage.getItem('ghep-clientId') || ''; } catch (e) { /* ignora */ }
-    if (!id) { id = newId(); try { localStorage.setItem('ghep-clientId', id); } catch (e) { /* ignora */ } }
-    setClientId(id);
-    setName(load('ghep-name', ''));
-    setOrders(load('ghep-orders-cache', []));
-    setLastRead(load('ghep-lastread', {}));
-    setShareUrl(window.location.origin);
-    req('/api/store?action=health').then((h) => setDb(h.db)).catch(() => setDb({ ok: false, tipo: 'rete' }));
-    window.addEventListener('pointerdown', unlockAudio);
-    return () => window.removeEventListener('pointerdown', unlockAudio);
+    let cid = localStorage.getItem('ghep_client_id');
+    if (!cid) {
+      cid = 'cli-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+      localStorage.setItem('ghep_client_id', cid);
+    }
+    setClientId(cid);
+    const savedName = localStorage.getItem('ghep_client_name') || '';
+    setClientName(savedName);
   }, []);
 
-  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), 3800); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => {
+    fetchData();
+    const interval = setInterval(fetchData, 3000);
+    return () => clearInterval(interval);
+  }, []);
 
-  // ---- aggiornamento ordini ----
-  const carica = useCallback(async () => {
-    if (!clientId) return;
-    try {
-      const d = await req(`/api/store?clientId=${clientId}`);
-      d.orders.forEach((o) => {
-        const prev = known.current[o.id];
-        const at = o.last ? o.last.at : null;
-        if (prev !== undefined && at && at !== prev && o.last.from === 'distributore' && o.id !== chatRef.current) {
-          setToast(`Nuovo messaggio · ordine ${o.id}`);
-          beep();
-        }
-        known.current[o.id] = at;
-      });
-      setOrders((p) => [...p.filter((o) => o.pending), ...d.orders]);
-      save('ghep-orders-cache', d.orders);
-      purgeChats(new Set(d.orders.map((o) => o.id)));
-      setOffline(false);
-    } catch (e) {
-      if (e.status === 503) setDb({ ok: false, tipo: 'non collegato' });
-      else setOffline(true);
+  useEffect(() => {
+    if (activeTab === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [clientId]);
-  usePoll(carica, 5000, 40000);
-  useEffect(() => { if (clientId) carica(); }, [clientId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [messages, activeTab]);
 
-  // ---- nuovo ordine (compare subito, poi viene confermato) ----
-  const inviaOrdine = async (text, nm) => {
-    const tmp = { id: 'tmp-' + Date.now(), pending: true, client: nm, text, createdAt: new Date().toISOString(), last: null };
-    setOrders((p) => [tmp, ...p]);
+  const fetchData = async () => {
     try {
-      const r = await req('/api/store', { method: 'POST', body: JSON.stringify({ type: 'order', clientId, name: nm, text }) });
-      known.current[r.order.id] = null;
-      setOrders((p) => [{ ...r.order, last: null }, ...p.filter((o) => o.id !== tmp.id && o.id !== r.order.id)]);
-      return r.order;
+      const res = await fetch('/api/store', { cache: 'no-store' });
+      const json = await res.json();
+      if (json.products) setProducts(json.products.filter((p) => p.available));
+      if (json.messages) setMessages(json.messages);
+      if (json.orders) setOrders(json.orders);
     } catch (e) {
-      setOrders((p) => p.filter((o) => o.id !== tmp.id));
-      throw e;
+      console.error(e);
     }
   };
 
-  const nonLetto = (o) => !!(o.last && o.last.from === 'distributore' && Date.parse(o.last.at) > Date.parse(lastRead[o.id] || 0));
-  const nNonLetti = orders.filter(nonLetto).length;
+  const handleNameChange = (val) => {
+    setClientName(val);
+    localStorage.setItem('ghep_client_name', val);
+  };
 
-  const segnaLetto = useCallback((at) => {
-    const id = chatRef.current;
-    if (!id) return;
-    setLastRead((p) => {
-      if (p[id] && Date.parse(p[id]) >= Date.parse(at)) return p;
-      const n = { ...p, [id]: at };
-      save('ghep-lastread', n);
-      return n;
+  const updateCart = (product, price, delta) => {
+    const numPrice = Number(price);
+    if (!numPrice || numPrice <= 0) return;
+    setCart((prev) => {
+      const key = `${product.id}_${numPrice}`;
+      const currentQty = prev[key]?.qty || 0;
+      const nextQty = Math.max(0, currentQty + delta);
+      const copy = { ...prev };
+      if (nextQty === 0) {
+        delete copy[key];
+      } else {
+        copy[key] = {
+          key,
+          productId: product.id,
+          name: product.name,
+          image: product.image,
+          price: numPrice,
+          qty: nextQty,
+        };
+      }
+      return copy;
     });
-  }, []);
+  };
 
-  const chatOrder = orders.find((o) => o.id === chatId && !o.pending);
-  const fetchMessages = useCallback((since) => req(`/api/store?clientId=${clientId}&orderId=${chatId}&since=${since}`), [clientId, chatId]);
-  const sendMessage = useCallback((m) => req('/api/store', { method: 'POST', body: JSON.stringify({ type: 'message', clientId, orderId: chatId, text: m.text, image: m.image }) }), [clientId, chatId]);
+  const addCustomAmount = (product) => {
+    const val = Number(customAmounts[product.id]);
+    if (!val || val <= 0) return;
+    updateCart(product, val, 1);
+    setCustomAmounts((prev) => ({ ...prev, [product.id]: '' }));
+  };
 
-  const tabs = [
-    { id: 'orders', label: 'I miei ordini', short: 'Ordini', icon: Package, badge: nNonLetti },
-    { id: 'new', label: 'Nuovo ordine', short: 'Nuovo', icon: PlusCircle },
-    { id: 'settings', label: 'Impostazioni', short: 'Impostazioni', icon: Cog },
-  ];
+  const cartItems = Object.values(cart);
+  const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const totalCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
 
-  return (
-    <div className="min-h-screen pb-36 md:pb-14">
-      <Backdrop />
-      <Toast message={toast} />
-      <Nav brand={['GHEP', '420']} tabs={tabs} active={tab} onChange={(t) => { setTab(t); setChatId(null); }} hideDock={!!chatId} />
-
-      <AnimatePresence>
-        {db && !db.ok && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="bg-rose-500/15 text-rose-300 text-xs px-5 py-2.5 flex items-center justify-center gap-2 text-center"><ServerCrash className="w-4 h-4 shrink-0" /> Servizio momentaneamente non disponibile: gli ordini non possono essere inviati. Avvisa il gestore.</div>
-          </motion.div>
-        )}
-        {offline && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="bg-amber-500/15 text-amber-300 text-xs px-5 py-2.5 flex items-center justify-center gap-2"><WifiOff className="w-4 h-4" /> Sei offline: vedi gli ultimi dati salvati.</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <main className="max-w-3xl mx-auto px-4 md:px-8 pt-7">
-        <AnimatePresence mode="wait">
-          <motion.div key={tab} initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.28 }}>
-
-            {tab === 'orders' && (
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-3xl font-light tracking-wide">I miei ordini</h1>
-                  <p className="text-xs text-muted mt-1">Ordini e chat restano salvati su questo dispositivo.</p>
-                </div>
-
-                {orders.length === 0 ? (
-                  <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="glass-card rounded-3xl p-10 text-center space-y-4">
-                    <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity }} className="w-16 h-16 mx-auto rounded-3xl bg-accent/15 text-accent flex items-center justify-center"><Package className="w-8 h-8" /></motion.div>
-                    <p className="text-sm text-muted">Non hai ancora ordini.</p>
-                    <motion.button whileTap={{ scale: 0.95 }} onClick={() => setTab('new')} className="btn-primary px-6 py-3 text-xs gap-2"><PlusCircle className="w-4 h-4" /> Fai il primo ordine</motion.button>
-                  </motion.div>
-                ) : (
-                  <motion.div className="space-y-4" variants={lista} initial="hidden" animate="show">
-                    <AnimatePresence initial={false}>
-                      {orders.map((o) => {
-                        const nuovo = nonLetto(o);
-                        return (
-                          <motion.div key={o.id} layout variants={voce} exit={{ opacity: 0, scale: 0.95 }} whileHover={{ y: -3 }}
-                            className={`glass-card rounded-3xl p-5 space-y-4 ${o.pending ? 'opacity-60' : ''} ${nuovo ? 'ring-2 ring-accent/70 glow' : ''}`}>
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <h2 className="text-xl font-medium tracking-wide">{o.pending ? 'Invio…' : o.id}</h2>
-                                <p className="text-xs text-muted mt-0.5">{quando(o.createdAt)}</p>
-                              </div>
-                              <AnimatePresence>
-                                {nuovo && (
-                                  <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} className="px-3 py-1.5 rounded-full bg-accent text-onaccent text-[11px] font-semibold flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-onaccent animate-ping" /> Nuovo messaggio
-                                  </motion.span>
-                                )}
-                              </AnimatePresence>
-                            </div>
-                            <p className="py-3.5 border-y border-accent/15 text-sm whitespace-pre-wrap">{o.text}</p>
-                            <div className="flex justify-end">
-                              <motion.button whileTap={{ scale: 0.94 }} disabled={o.pending} onClick={() => setChatId(o.id)} className="btn-primary px-5 py-2.5 text-xs gap-2 disabled:opacity-40">
-                                <MessageSquare className="w-4 h-4" /> Apri chat
-                              </motion.button>
-                            </div>
-                          </motion.div>
-                        );
-                      })}
-                    </AnimatePresence>
-                  </motion.div>
-                )}
-              </div>
-            )}
-
-            {tab === 'new' && <NuovoOrdine name={name} setName={(n) => { setName(n); save('ghep-name', n); }} orders={orders}
-              onSend={inviaOrdine} onDone={() => { setTab('orders'); setToast('Ordine inviato'); }} />}
-
-            {tab === 'settings' && (
-              <SettingsView theme={theme} install={install} version={VERSION}
-                share={{ title: 'Condividi la piattaforma', hint: 'Manda il link a chi vuole ordinare.', url: shareUrl, message: 'Ordina su GHEP 420' }}>
-                <Profilo name={name} setName={(n) => { setName(n); save('ghep-name', n); }} onWipe={() => { wipeChats(); setToast('Chat cancellate da questo dispositivo'); }} />
-              </SettingsView>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </main>
-
-      <AnimatePresence>
-        {chatOrder && (
-          <ChatView key={chatOrder.id} me="cliente" order={chatOrder} title="GHEP 420"
-            subtitle={`Ordine ${chatOrder.id} · i messaggi si cancellano dopo 24 ore`}
-            fetchMessages={fetchMessages} sendMessage={sendMessage} onBack={() => setChatId(null)} onRead={segnaLetto} />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>{splash && <Splash key="splash" subtitle="AREA CLIENTI RISERVATA" onDone={() => setSplash(false)} />}</AnimatePresence>
-    </div>
-  );
-}
-
-function NuovoOrdine({ name, setName, orders, onSend, onDone }) {
-  const [text, setText] = useState('');
-  const [editName, setEditName] = useState(!name);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState(null);
-  const [ok, setOk] = useState(false);
-  const recenti = [...new Set(orders.filter((o) => !o.pending).map((o) => o.text))].slice(0, 3);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    setErr(null);
+  const sendOrder = async () => {
+    if (cartItems.length === 0 || sendingOrder) return;
+    setSendingOrder(true);
     try {
-      await onSend(text.trim(), name.trim());
-      setOk(true);
-      setTimeout(onDone, 1500);
-    } catch (x) {
-      setErr(x.message);
-      setBusy(false);
+      const displayName = clientName.trim() || `Cliente ${clientId.replace('cli-', '#')}`;
+      const order = {
+        id: Date.now().toString(),
+        clientId,
+        clientName: displayName,
+        items: cartItems,
+        total: totalAmount,
+        note: note.trim(),
+        time: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+        status: 'In attesa',
+      };
+
+      await fetch('/api/store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add_order', order }),
+      });
+
+      // Invia anche notifica automatica in chat
+      const summary = cartItems.map((i) => `${i.name} (${i.price}€ x${i.qty})`).join(', ');
+      await fetch('/api/store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_message',
+          message: {
+            id: Date.now().toString() + '_ord',
+            clientId,
+            clientName: displayName,
+            sender: 'cliente',
+            text: `🛒 Nuovo ordine (${totalAmount}€): ${summary}${note.trim() ? ` — Note: ${note.trim()}` : ''}`,
+            time: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+          },
+        }),
+      });
+
+      setCart({});
+      setNote('');
+      setOrderSuccess(true);
+      setTimeout(() => setOrderSuccess(false), 4000);
+      fetchData();
+    } finally {
+      setSendingOrder(false);
     }
   };
 
+  const sendMessage = async (e) => {
+    e.preventDefault();
+    if (!inputMsg.trim()) return;
+    const displayName = clientName.trim() || `Cliente ${clientId.replace('cli-', '#')}`;
+    const msg = {
+      id: Date.now().toString(),
+      clientId,
+      clientName: displayName,
+      sender: 'cliente',
+      text: inputMsg.trim(),
+      time: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+    };
+    setInputMsg('');
+    setMessages((prev) => [...prev, msg]);
+    await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add_message', message: msg }),
+    });
+    fetchData();
+  };
+
+  const myMessages = messages.filter((m) => !m.clientId || m.clientId === clientId);
+  const myOrders = orders.filter((o) => o.clientId === clientId);
+
   return (
-    <div className="relative">
-      <form onSubmit={submit} className="glass-card rounded-3xl p-6 md:p-8 space-y-5">
-        <div>
-          <h1 className="text-2xl font-light tracking-wide">Nuovo ordine</h1>
-          <p className="text-xs text-muted mt-1">Scrivi cosa desideri: il distributore ti risponde in chat.</p>
+    <main className="min-h-screen bg-canvas text-ink pb-24">
+      {/* Header */}
+      <header className="sticky top-0 bg-panel/95 backdrop-blur border-b border-muted/20 px-4 py-3 z-20">
+        <div className="max-w-2xl mx-auto flex justify-between items-center gap-2">
+          <div>
+            <h1 className="font-extrabold text-lg tracking-tight text-accent">GHEP 420</h1>
+            <p className="text-[11px] text-muted">Menu &amp; Chat Diretta</p>
+          </div>
+          <div className="flex items-center gap-1.5 bg-canvas px-2.5 py-1 rounded-lg border border-muted/20">
+            <User size={14} className="text-muted" />
+            <input
+              type="text"
+              value={clientName}
+              onChange={(e) => handleNameChange(e.target.value)}
+              placeholder="Il tuo nome..."
+              className="bg-transparent text-xs text-ink outline-none w-24 sm:w-32"
+            />
+          </div>
         </div>
+      </header>
 
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={400} autoFocus
-          placeholder="Es. 5 × Purple" className="field w-full resize-none" />
-
-        {recenti.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-[11px] uppercase tracking-widest text-muted flex items-center gap-1.5"><Repeat className="w-3 h-3" /> Riordina</p>
-            <div className="flex flex-wrap gap-2">
-              {recenti.map((r) => (
-                <motion.button type="button" key={r} whileTap={{ scale: 0.93 }} whileHover={{ y: -2 }} onClick={() => setText(r)}
-                  className="px-3.5 py-2 rounded-full border border-accent/40 text-accent text-xs max-w-full truncate">{r}</motion.button>
-              ))}
-            </div>
+      <div className="p-4 max-w-2xl mx-auto">
+        {orderSuccess && (
+          <div className="mb-4 bg-accent/20 border border-accent text-ink p-3 rounded-xl flex items-center gap-2 text-sm">
+            <CheckCircle2 className="text-accent shrink-0" size={18} />
+            <span>Ordine inviato! Puoi seguire gli aggiornamenti nella Chat.</span>
           </div>
         )}
 
-        <div>
-          {editName ? (
-            <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && setEditName(false)} maxLength={40} placeholder="Il tuo nome" className="field w-full" />
-          ) : (
-            <button type="button" onClick={() => setEditName(true)} className="text-xs text-muted flex items-center gap-2">
-              Ordini come <b className="text-ink">{name}</b> <Pencil className="w-3 h-3 text-accent" />
-            </button>
-          )}
-        </div>
+        {/* TAB: MENU */}
+        {activeTab === 'menu' && (
+          <div className="flex flex-col gap-4">
+            {products.length === 0 ? (
+              <div className="bg-panel p-8 rounded-2xl text-center border border-muted/20">
+                <Package className="mx-auto text-muted mb-2" size={32} />
+                <p className="text-muted text-sm">Nessun prodotto disponibile al momento.</p>
+              </div>
+            ) : (
+              products.map((p) => {
+                const prices = p.prices && p.prices.length > 0 ? p.prices : [5, 10, 15, 20];
+                return (
+                  <div
+                    key={p.id}
+                    className="bg-panel rounded-2xl border border-muted/20 overflow-hidden shadow-sm"
+                  >
+                    {p.image ? (
+                      <img
+                        src={p.image}
+                        alt={p.name}
+                        className="w-full h-48 object-cover bg-canvas"
+                      />
+                    ) : (
+                      <div className="w-full h-32 bg-canvas/60 flex items-center justify-center text-muted text-xs">
+                        Nessuna foto
+                      </div>
+                    )}
 
-        {err && <p className="text-xs text-rose-400">{err}</p>}
-        <motion.button type="submit" disabled={!text.trim() || busy} whileTap={{ scale: 0.97 }} className="btn-primary w-full py-4 text-xs tracking-widest uppercase gap-2 disabled:opacity-40">
-          <Send className="w-4 h-4" /> {busy ? 'Invio…' : 'Conferma ordine'}
-        </motion.button>
-      </form>
+                    <div className="p-4">
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <h3 className="font-bold text-lg leading-snug">{p.name}</h3>
+                          {p.description && (
+                            <p className="text-muted text-sm mt-0.5">{p.description}</p>
+                          )}
+                        </div>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-accent/15 text-accent font-medium shrink-0">
+                          Disponibile
+                        </span>
+                      </div>
 
-      <AnimatePresence>
-        {ok && (
-          <motion.div className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-4 backdrop-blur-md bg-black/50" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <Spunta />
-            <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }} className="text-lg font-light tracking-wide">Ordine inviato</motion.p>
-          </motion.div>
+                      {/* Selezione importi (5, 10, 15, 20... €) */}
+                      <div className="mt-4">
+                        <p className="text-xs text-muted mb-2 font-medium">
+                          Scegli importo (€):
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {prices.map((price) => {
+                            const key = `${p.id}_${price}`;
+                            const qty = cart[key]?.qty || 0;
+                            return (
+                              <div
+                                key={price}
+                                className={`flex items-center justify-between rounded-xl px-2.5 py-2 border transition ${
+                                  qty > 0
+                                    ? 'bg-accent/15 border-accent'
+                                    : 'bg-canvas border-muted/25'
+                                }`}
+                              >
+                                <span className="font-bold text-sm">{price}€</span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCart(p, price, -1)}
+                                    disabled={qty === 0}
+                                    className="w-6 h-6 rounded-lg bg-panel flex items-center justify-center text-muted hover:text-ink disabled:opacity-30"
+                                  >
+                                    <Minus size={13} />
+                                  </button>
+                                  <span className="text-xs font-bold w-4 text-center">{qty}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCart(p, price, 1)}
+                                    className="w-6 h-6 rounded-lg bg-accent text-onaccent flex items-center justify-center font-bold"
+                                  >
+                                    <Plus size={13} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Importo personalizzato */}
+                        <div className="mt-2.5 flex gap-2">
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            placeholder="Altro importo (€)..."
+                            value={customAmounts[p.id] || ''}
+                            onChange={(e) =>
+                              setCustomAmounts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className="flex-1 bg-canvas border border-muted/25 rounded-xl px-3 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => addCustomAmount(p)}
+                            className="px-3 py-1.5 rounded-xl bg-muted/20 hover:bg-muted/30 text-xs font-semibold"
+                          >
+                            + Aggiungi
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         )}
-      </AnimatePresence>
-    </div>
-  );
-}
 
-function Profilo({ name, setName, onWipe }) {
-  const [v, setV] = useState(name);
-  const [salvato, setSalvato] = useState(false);
-  const [conferma, setConferma] = useState(false);
-  useEffect(() => setV(name), [name]);
-  return (
-    <Section icon={Check} title="Il tuo profilo" hint="Il nome che vede il distributore.">
-      <div className="flex gap-2">
-        <input className="field flex-1" value={v} onChange={(e) => setV(e.target.value)} maxLength={40} placeholder="Il tuo nome" />
-        <motion.button whileTap={{ scale: 0.92 }} onClick={() => { setName(v.trim()); setSalvato(true); setTimeout(() => setSalvato(false), 1800); }}
-          className="px-4 rounded-xl border border-accent/50 text-accent text-xs font-semibold">{salvato ? 'Salvato ✓' : 'Salva'}</motion.button>
+        {/* TAB: CARRELLO */}
+        {activeTab === 'cart' && (
+          <div className="flex flex-col gap-4">
+            <div className="bg-panel p-4 rounded-2xl border border-muted/20">
+              <h2 className="font-bold text-lg mb-3">Riepilogo Ordine</h2>
+              {cartItems.length === 0 ? (
+                <p className="text-muted text-sm py-6 text-center">
+                  Il carrello è vuoto. Seleziona gli importi dal Menu.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {cartItems.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex justify-between items-center border-b border-muted/15 pb-3"
+                    >
+                      <div>
+                        <h4 className="font-semibold text-sm">{item.name}</h4>
+                        <p className="text-xs text-muted">
+                          Taglio da {item.price}€ × {item.qty}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-sm">{item.price * item.qty}€</span>
+                        <button
+                          onClick={() =>
+                            updateCart({ id: item.productId, name: item.name }, item.price, -item.qty)
+                          }
+                          className="text-red-400 hover:text-red-300 p-1"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="pt-1">
+                    <label className="text-xs text-muted block mb-1">
+                      Note per il gestore (es. zona, orario):
+                    </label>
+                    <input
+                      type="text"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Scrivi eventuali dettagli..."
+                      className="w-full bg-canvas border border-muted/25 rounded-xl px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+                    />
+                  </div>
+
+                  <div className="flex justify-between items-center pt-2 text-base font-extrabold">
+                    <span>Totale</span>
+                    <span className="text-accent text-xl">{totalAmount}€</span>
+                  </div>
+
+                  <button
+                    onClick={sendOrder}
+                    disabled={sendingOrder}
+                    className="w-full mt-2 bg-accent text-onaccent py-3 rounded-xl font-bold text-sm hover:opacity-95 transition disabled:opacity-50"
+                  >
+                    {sendingOrder ? 'Invio in corso...' : 'Conferma e Invia Ordine'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {myOrders.length > 0 && (
+              <div className="bg-panel p-4 rounded-2xl border border-muted/20">
+                <h3 className="font-bold text-sm mb-3 text-muted">I tuoi ordini recenti</h3>
+                <div className="flex flex-col gap-2">
+                  {myOrders.map((o) => (
+                    <div
+                      key={o.id}
+                      className="bg-canvas p-3 rounded-xl border border-muted/15 flex justify-between items-center text-xs"
+                    >
+                      <div>
+                        <span className="font-bold">{o.total}€</span> ·{' '}
+                        <span className="text-muted">{o.time}</span>
+                        <p className="text-muted mt-0.5">
+                          {o.items.map((i) => `${i.name} (${i.price}€ x${i.qty})`).join(', ')}
+                        </p>
+                      </div>
+                      <span className="px-2 py-1 rounded-lg bg-accent/15 text-accent font-semibold">
+                        {o.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: CHAT */}
+        {activeTab === 'chat' && (
+          <div className="bg-panel p-4 rounded-2xl border border-muted/20 flex flex-col h-[72vh]">
+            <div className="flex justify-between items-center pb-2 mb-2 border-b border-muted/15">
+              <h2 className="font-bold text-base">Chat con il Gestore</h2>
+              <span className="text-[11px] text-accent">● Online</span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto flex flex-col gap-2.5 pr-1">
+              {myMessages.length === 0 ? (
+                <p className="text-muted text-xs text-center my-auto">
+                  Scrivi qui per parlare direttamente con il gestore.
+                </p>
+              ) : (
+                myMessages.map((m, idx) => (
+                  <div
+                    key={m.id || idx}
+                    className={`px-3 py-2 rounded-2xl max-w-[82%] text-sm ${
+                      m.sender === 'cliente'
+                        ? 'bg-accent text-onaccent self-end rounded-br-sm'
+                        : 'bg-canvas border border-muted/20 text-ink self-start rounded-bl-sm'
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                    <span className="text-[10px] opacity-70 block text-right mt-0.5">{m.time}</span>
+                  </div>
+                ))
+              )}
+              <div ref={chatEndRef} />
+            </div>
+
+            <form onSubmit={sendMessage} className="flex gap-2 mt-3 pt-2 border-t border-muted/15">
+              <input
+                type="text"
+                value={inputMsg}
+                onChange={(e) => setInputMsg(e.target.value)}
+                placeholder="Scrivi un messaggio..."
+                className="flex-1 bg-canvas border border-muted/25 rounded-xl px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                className="bg-accent text-onaccent px-4 rounded-xl font-bold flex items-center justify-center"
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          </div>
+        )}
       </div>
-      <motion.button whileTap={{ scale: 0.97 }} onClick={() => { if (conferma) { onWipe(); setConferma(false); } else { setConferma(true); setTimeout(() => setConferma(false), 3000); } }}
-        className={`w-full py-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition-colors ${conferma ? 'bg-rose-500 border-rose-500 text-white' : 'border-ink/15 text-muted'}`}>
-        <Trash2 className="w-4 h-4" /> {conferma ? 'Tocca ancora per confermare' : 'Cancella le chat da questo dispositivo'}
-      </motion.button>
-    </Section>
+
+      {/* Bottom Navigation Bar */}
+      <nav className="fixed bottom-0 inset-x-0 bg-panel/95 backdrop-blur border-t border-muted/20 z-20">
+        <div className="max-w-2xl mx-auto grid grid-cols-3 py-2">
+          <button
+            onClick={() => setActiveTab('menu')}
+            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold ${
+              activeTab === 'menu' ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <Package size={20} />
+            <span>Menu</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('cart')}
+            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold relative ${
+              activeTab === 'cart' ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <div className="relative">
+              <ShoppingBag size={20} />
+              {totalCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 bg-accent text-onaccent text-[10px] font-extrabold px-1.5 rounded-full">
+                  {totalCount}
+                </span>
+              )}
+            </div>
+            <span>Carrello {totalAmount > 0 ? `(${totalAmount}€)` : ''}</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('chat')}
+            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold ${
+              activeTab === 'chat' ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <MessageSquare size={20} />
+            <span>Chat</span>
+          </button>
+        </div>
+      </nav>
+    </main>
   );
 }
