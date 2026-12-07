@@ -136,7 +136,7 @@ export default function ClienteApp() {
       purgeChats(new Set(d.orders.map((o) => o.id)));
       setOffline(false);
     } catch (e) {
-      if (e.status === 503) setDb({ ok: false, tipo: 'non collegato' });
+      if (e.status === 503) setDb((x) => ({ ...(x || {}), ok: false, tipo: 'non collegato' }));
       else setOffline(true);
     }
   }, [clientId]);

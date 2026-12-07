@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { motion, animate, useReducedMotion } from 'framer-motion';
+import { useEffect, useRef } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 
 // Particelle fisse (niente numeri casuali: evita differenze tra server e browser)
 const PARTICLES = Array.from({ length: 26 }, (_, i) => ({
@@ -10,31 +10,16 @@ const PARTICLES = Array.from({ length: 26 }, (_, i) => ({
   delay: ((i * 29) % 40) / 10,
 }));
 
-const HEX = 'M80 14 L136 46 L136 114 L80 146 L24 114 L24 46 Z';
-
 export default function Splash({ subtitle = 'AREA RISERVATA', onDone }) {
   const reduce = useReducedMotion();
   const cb = useRef(onDone);
   cb.current = onDone;
-  const [n, setN] = useState(0);
   const total = reduce ? 900 : 4300;
 
   useEffect(() => {
     const t = setTimeout(() => cb.current(), total);
-    const c = animate(0, 420, {
-      duration: reduce ? 0.3 : 1.7,
-      delay: reduce ? 0 : 1.55,
-      ease: [0.16, 1, 0.3, 1],
-      onUpdate: (v) => setN(Math.round(v)),
-    });
-    return () => { clearTimeout(t); c.stop(); };
+    return () => clearTimeout(t);
   }, [total, reduce]);
-
-  const draw = (delay, dur = 1.4) => ({
-    initial: { pathLength: 0, opacity: 0 },
-    animate: { pathLength: 1, opacity: 1 },
-    transition: { delay, duration: dur, ease: 'easeInOut' },
-  });
 
   return (
     <motion.div
@@ -69,58 +54,38 @@ export default function Splash({ subtitle = 'AREA RISERVATA', onDone }) {
       ))}
 
       <div className="relative flex flex-col items-center">
-        {/* emblema che si disegna da solo */}
-        <div className="relative w-40 h-40">
+        {/* logo: entra sfocato, si illumina e resta sospeso */}
+        <div className="relative w-64 h-64 sm:w-72 sm:h-72">
           <motion.div
-            className="absolute inset-0 rounded-full blur-2xl"
+            className="absolute inset-[12%] rounded-full blur-3xl"
             style={{ background: 'rgb(var(--accent) / 0.35)' }}
             initial={{ opacity: 0, scale: 0.4 }}
-            animate={{ opacity: [0, 0.9, 0.5], scale: [0.4, 1.15, 1] }}
-            transition={{ delay: 0.4, duration: 2.2 }}
+            animate={{ opacity: [0, 0.9, 0.55], scale: [0.4, 1.2, 1] }}
+            transition={{ delay: 0.3, duration: 2.2 }}
           />
-          <motion.svg viewBox="0 0 160 160" className="absolute inset-0" fill="none" strokeLinecap="round" strokeLinejoin="round"
-            animate={{ rotate: 360 }} transition={{ duration: 40, repeat: Infinity, ease: 'linear' }}>
-            <motion.circle cx="80" cy="80" r="74" stroke="rgb(var(--accent))" strokeWidth="1" strokeDasharray="2 7" {...draw(0.1, 1.8)} />
-          </motion.svg>
-          <svg viewBox="0 0 160 160" className="absolute inset-0" fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <motion.circle cx="80" cy="80" r="62" stroke="rgb(var(--accent))" strokeWidth="1.5" {...draw(0.3)} />
-            <motion.path d={HEX} stroke="rgb(var(--accent))" strokeWidth="2.5" {...draw(0.7, 1.6)} />
-            <motion.path d="M80 44 L112 80 L80 116 L48 80 Z" stroke="rgb(var(--ink))" strokeOpacity="0.85" strokeWidth="1.5" {...draw(1.2, 1.3)} />
-            <motion.circle cx="80" cy="80" r="5" fill="rgb(var(--accent))"
-              initial={{ scale: 0, opacity: 0 }} animate={{ scale: [0, 1.6, 1], opacity: 1 }} transition={{ delay: 1.9, duration: 0.7 }} />
-          </svg>
-          <motion.div className="absolute inset-0 rounded-full border"
+          <motion.div className="absolute inset-0"
+            initial={{ opacity: 0, scale: 0.55, rotate: -8, filter: 'blur(18px)' }}
+            animate={{ opacity: 1, scale: 1, rotate: 0, filter: 'blur(0px)' }}
+            transition={{ delay: 0.5, duration: 1.3, ease: [0.16, 1, 0.3, 1] }}>
+            <motion.div className="relative w-full h-full"
+              animate={reduce ? {} : { y: [0, -8, 0] }} transition={{ delay: 1.8, duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}>
+              <img src="/logo.png" alt="GHEP 420" className="w-full h-full object-contain drop-shadow-2xl" draggable={false} />
+              {/* riflesso di luce che attraversa il logo (solo sulla sagoma del logo) */}
+              <div className="absolute inset-0 overflow-hidden pointer-events-none"
+                style={{ WebkitMaskImage: 'url(/logo.png)', maskImage: 'url(/logo.png)', WebkitMaskSize: 'contain', maskSize: 'contain', WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center' }}>
+                <motion.div className="absolute inset-y-0 w-1/3"
+                  style={{ background: 'linear-gradient(105deg, transparent, rgba(255,255,255,0.65), transparent)' }}
+                  initial={{ x: '-150%' }} animate={{ x: '400%' }} transition={{ delay: 2.1, duration: 1.2, ease: 'easeInOut' }} />
+              </div>
+            </motion.div>
+          </motion.div>
+          <motion.div className="absolute inset-[8%] rounded-full border"
             style={{ borderColor: 'rgb(var(--accent) / 0.6)' }}
-            initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: [0.8, 1.9], opacity: [0.8, 0] }}
-            transition={{ delay: 3.1, duration: 1.1, ease: 'easeOut' }} />
+            initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: [0.8, 1.6], opacity: [0.8, 0] }}
+            transition={{ delay: 3.0, duration: 1.1, ease: 'easeOut' }} />
         </div>
 
-        {/* GHEP: lettere che salgono con la sfocatura che svanisce */}
-        <div className="relative mt-7 overflow-hidden px-2">
-          <div className="flex justify-center gap-[0.12em] text-5xl sm:text-6xl font-extralight tracking-[0.3em] pl-[0.3em]">
-            {'GHEP'.split('').map((c, i) => (
-              <motion.span key={i} className="inline-block text-ink"
-                initial={{ opacity: 0, y: 46, filter: 'blur(16px)', rotateX: -70 }}
-                animate={{ opacity: 1, y: 0, filter: 'blur(0px)', rotateX: 0 }}
-                transition={{ delay: 0.9 + i * 0.14, duration: 0.95, ease: [0.16, 1, 0.3, 1] }}>
-                {c}
-              </motion.span>
-            ))}
-          </div>
-          {/* riflesso di luce che attraversa la scritta */}
-          <motion.div className="absolute inset-y-0 w-1/3 pointer-events-none"
-            style={{ background: 'linear-gradient(105deg, transparent, rgb(var(--accent) / 0.55), transparent)', mixBlendMode: 'overlay' }}
-            initial={{ x: '-150%' }} animate={{ x: '450%' }} transition={{ delay: 2.4, duration: 1.1, ease: 'easeInOut' }} />
-        </div>
-
-        {/* 420 che sale come un contatore */}
-        <motion.div className="mt-2 text-4xl sm:text-5xl font-semibold tabular-nums text-accent tracking-[0.35em] pl-[0.35em]"
-          initial={{ opacity: 0, scale: 0.6, filter: 'blur(10px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          transition={{ delay: 1.45, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}>
-          {String(n).padStart(3, '0')}
-        </motion.div>
-
-        <motion.div className="mt-6 h-px w-56 origin-center"
+        <motion.div className="mt-4 h-px w-56 origin-center"
           style={{ background: 'linear-gradient(90deg, transparent, rgb(var(--accent)), transparent)' }}
           initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 2.9, duration: 0.9, ease: 'easeInOut' }} />
 

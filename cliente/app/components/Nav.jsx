@@ -7,8 +7,8 @@ export default function Nav({ brand, tabs, active, onChange, hideDock }) {
     <>
       <header className="sticky top-0 z-40 glass-card !rounded-none !border-x-0 !border-t-0 px-5 py-3.5 flex items-center justify-between">
         <button onClick={() => onChange(tabs[0].id)} className="flex items-center gap-2.5 group">
-          <motion.span whileHover={{ rotate: 90 }} transition={{ type: 'spring', stiffness: 200 }}
-            className="w-8 h-8 rounded-xl bg-accent text-onaccent flex items-center justify-center text-[11px] font-bold">G</motion.span>
+          <motion.img src="/logo-small.png" alt="" whileHover={{ rotate: -8, scale: 1.1 }} transition={{ type: 'spring', stiffness: 200 }}
+            className="w-10 h-10 object-contain drop-shadow" draggable={false} />
           <span className="text-lg font-light tracking-[0.25em]">{brand[0]} <span className="text-accent font-medium">{brand[1]}</span></span>
         </button>
 

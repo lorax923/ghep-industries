@@ -43,9 +43,7 @@ export default function Lock({ onUnlock }) {
     <div className="min-h-screen flex items-center justify-center p-6">
       <motion.div className="w-full max-w-xs text-center space-y-7" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
         <div className="space-y-3">
-          <motion.div className="w-16 h-16 mx-auto rounded-3xl bg-accent/15 text-accent flex items-center justify-center" animate={{ y: [0, -5, 0] }} transition={{ duration: 3, repeat: Infinity }}>
-            <LockIcon className="w-7 h-7" />
-          </motion.div>
+          <motion.img src="/logo.png" alt="GHEP 420" className="w-28 h-28 mx-auto object-contain drop-shadow-xl" animate={{ y: [0, -5, 0] }} transition={{ duration: 3, repeat: Infinity }} draggable={false} />
           <h1 className="text-2xl font-light tracking-wide">Pannello gestore</h1>
           <p className="text-xs text-muted">Inserisci il PIN per entrare. Resterai connesso su questo dispositivo.</p>
         </div>

@@ -9,8 +9,24 @@ const find = (re) => {
   const k = Object.keys(process.env).find((x) => re.test(x) && !/READ_ONLY/.test(x));
   return k ? process.env[k] : undefined;
 };
-const url = process.env.KV_REST_API_URL || process.env.ARCHIVIAZIONE_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || find(/(REST_API_URL|REDIS_REST_URL)$/);
-const token = process.env.KV_REST_API_TOKEN || process.env.ARCHIVIAZIONE_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || find(/(REST_API_TOKEN|REDIS_REST_TOKEN)$/);
+let url = process.env.KV_REST_API_URL || process.env.ARCHIVIAZIONE_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || find(/(REST_API_URL|REDIS_REST_URL)$/);
+let token = process.env.KV_REST_API_TOKEN || process.env.ARCHIVIAZIONE_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || find(/(REST_API_TOKEN|REDIS_REST_TOKEN)$/);
+
+// Alternativa: se c'è solo l'indirizzo "rediss://default:TOKEN@xxx.upstash.io:6379" (KV_URL / REDIS_URL),
+// ricava da lì l'indirizzo REST e il token di Upstash.
+if (!url || !token) {
+  const tcp = process.env.KV_URL || process.env.REDIS_URL || process.env.UPSTASH_REDIS_URL || find(/(KV_URL|REDIS_URL)$/);
+  try {
+    const u = tcp ? new URL(tcp) : null;
+    if (u && /upstash\.io$/i.test(u.hostname) && u.password) {
+      url = url || `https://${u.hostname}`;
+      token = token || decodeURIComponent(u.password);
+    }
+  } catch (e) { /* indirizzo non valido */ }
+}
+
+// Solo i NOMI delle variabili trovate (mai i valori), per capire cosa manca
+export const envTrovate = () => Object.keys(process.env).filter((k) => /(REDIS|KV_|UPSTASH|REST_API)/.test(k)).sort();
 
 export const redis = url && token ? new Redis({ url, token }) : null;
 
@@ -35,7 +51,7 @@ export const okImg = (s) => typeof s === 'string' && /^data:image\/(jpeg|png|web
 export const okId = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(s);
 
 export async function dbHealth() {
-  if (!redis) return { ok: false, tipo: 'non collegato' };
+  if (!redis) return { ok: false, tipo: 'non collegato', variabili: envTrovate() };
   try {
     await redis.set('ghep420:selftest', Date.now(), { ex: 60 });
     const v = await redis.get('ghep420:selftest');

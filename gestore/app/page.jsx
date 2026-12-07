@@ -113,7 +113,7 @@ export default function GestoreApp() {
       if (!daLeggere) lastRemind.current = 0;
     } catch (e) {
       if (e.status === 401) blocca();
-      else if (e.status === 503) setDb({ ok: false, tipo: 'non collegato' });
+      else if (e.status === 503) setDb((x) => ({ ...(x || {}), ok: false, tipo: 'non collegato' }));
       else setOffline(true);
     }
   }, [pin, hdr, avvisa, blocca]);
@@ -197,7 +197,10 @@ export default function GestoreApp() {
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="bg-rose-500/15 text-rose-300 text-xs px-5 py-2.5 flex items-center justify-center gap-2 text-center">
               <ServerCrash className="w-4 h-4 shrink-0" />
-              {db.tipo === 'non collegato' ? 'Database non collegato: ordini e messaggi NON vengono salvati. Collega Upstash Redis a questo progetto e fai il Redeploy.' : `Problema con il database${db.errore ? `: ${db.errore}` : ''}`}
+              <span>{db.tipo === 'non collegato' ? 'Database non collegato: ordini e messaggi NON vengono salvati. Collega Upstash Redis a questo progetto e fai il Redeploy.' : `Problema con il database${db.errore ? `: ${db.errore}` : ''}`}
+                {db.tipo === 'non collegato' && Array.isArray(db.variabili) && (
+                  <span className="block mt-1 opacity-80">{db.variabili.length ? `Variabili trovate: ${db.variabili.join(', ')}` : 'Nessuna variabile del database trovata in questo progetto.'}</span>
+                )}</span>
             </div>
           </motion.div>
         )}

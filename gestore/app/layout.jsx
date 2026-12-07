@@ -4,7 +4,7 @@ export const metadata = {
   title: 'GHEP 420 Gestore',
   description: 'GHEP 420',
   manifest: '/manifest.json',
-  icons: { icon: '/icon-192.png', apple: '/icon-192.png' },
+  icons: { icon: [{ url: '/favicon-32.png', sizes: '32x32' }, { url: '/icon-192.png', sizes: '192x192' }], apple: '/apple-touch-icon.png' },
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'GHEP 420 Gestore' },
 };
 
