@@ -14,6 +14,8 @@ export async function GET(request) {
     if (sp.get('action') === 'health') return json({ version: S.VERSION, db: await S.dbHealth() });
     if (!S.redis) return json({ error: NODB }, 503);
 
+    if (sp.get('action') === 'products') return json({ products: await S.listProducts({ soloDisponibili: true }) });
+
     const clientId = sp.get('clientId');
     if (!S.okId(clientId)) return json({ error: 'Dispositivo non valido.' }, 400);
 
@@ -39,8 +41,9 @@ export async function POST(request) {
     const b = await request.json();
     if (!S.okId(b.clientId)) return json({ error: 'Dispositivo non valido.' }, 400);
 
+    if (b.type === 'register') return json({ device: await S.registerDevice(b.clientId, b.name) });
     if (b.type === 'order') {
-      return json({ order: await S.createOrder({ clientId: b.clientId, name: b.name, text: b.text }) }, 201);
+      return json({ order: await S.createOrder({ clientId: b.clientId, name: b.name, items: b.items, note: b.note }) }, 201);
     }
     if (b.type === 'message') {
       const o = await S.getOrder(b.orderId);

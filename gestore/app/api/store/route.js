@@ -23,6 +23,8 @@ export async function GET(request) {
       return json({ clientUrl: c.clientUrl || process.env.NEXT_PUBLIC_CLIENT_URL || '' });
     }
 
+    if (sp.get('action') === 'products') return json({ products: await S.listProducts() });
+
     const orderId = sp.get('orderId');
     if (orderId) {
       const o = await S.getOrder(orderId);
@@ -32,7 +34,7 @@ export async function GET(request) {
 
     const ids = ((await S.redis.lrange(S.K.orders, -300, -1)) || []);
     const orders = (await S.loadOrders(ids, S.K.orders)).reverse();
-    return json({ orders });
+    return json({ orders, devices: await S.countDevices() });
   } catch (e) {
     return fail(e);
   }
@@ -49,6 +51,7 @@ export async function POST(request) {
       if (!o) return json({ error: 'Ordine non trovato.' }, 404);
       return json({ message: await S.addMessage(o, 'distributore', b.text, b.image) }, 201);
     }
+    if (b.type === 'product') return json({ product: await S.saveProduct(b.product || {}) });
     if (b.type === 'config') return json(await S.setConfig({ clientUrl: b.clientUrl }));
     return json({ error: 'Richiesta non valida.' }, 400);
   } catch (e) {
@@ -56,12 +59,14 @@ export async function POST(request) {
   }
 }
 
-// Cancella subito un ordine, la sua chat e le foto
+// Cancella subito un ordine (con chat e foto) oppure un prodotto del menu
 export async function DELETE(request) {
   try {
     if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
     if (!S.redis) return json({ error: NODB }, 503);
-    const id = new URL(request.url).searchParams.get('orderId');
+    const sp = new URL(request.url).searchParams;
+    if (sp.get('productId')) { await S.deleteProduct(sp.get('productId')); return json({ ok: true }); }
+    const id = sp.get('orderId');
     const o = id ? await S.getOrder(id) : null;
     if (o) await S.destroyOrder(o);
     return json({ ok: true });

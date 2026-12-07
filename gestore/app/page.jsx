@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { PackageCheck, Settings as Cog, MessageSquare, Trash2, Bell, BellRing, Volume2, LogOut, Inbox, ServerCrash, WifiOff } from 'lucide-react';
+import { PackageCheck, Settings as Cog, MessageSquare, Trash2, Bell, BellRing, Volume2, LogOut, Inbox, ServerCrash, WifiOff, UtensilsCrossed, Timer } from 'lucide-react';
+import Prodotti from './components/Prodotti';
 import Splash from './components/Splash';
 import Backdrop from './components/Backdrop';
 import Nav from './components/Nav';
@@ -13,12 +14,13 @@ import AnimatedNumber from './components/AnimatedNumber';
 import { useTheme } from './lib/theme';
 import { useInstall } from './lib/install';
 import usePoll from './lib/usePoll';
-import { req, quando } from './lib/client';
-import { load, save, purgeChats } from './lib/storage';
+import { req, quando, euro } from './lib/client';
+import { load, save, purgeChats, DAY } from './lib/storage';
 import { beep, unlockAudio } from './lib/sound';
 import { askPermission, showNotification, alertsSupported } from './lib/alerts';
 
-const VERSION = '4.0';
+const VERSION = '4.1';
+const attivo = (o) => Date.now() - Date.parse(o.createdAt) < DAY;
 // Messaggi rapidi del gestore
 const RISPOSTE = ['sono occupato', 'vieni a melas', 'sto arrivando a melas', 'vieni sotto casa', 'sto uscendo di casa', 'sono offline'];
 
@@ -38,6 +40,7 @@ export default function GestoreApp() {
   const [offline, setOffline] = useState(false);
   const [clientUrl, setClientUrl] = useState('');
   const [delId, setDelId] = useState(null);
+  const [devices, setDevices] = useState(0);
   const knownIds = useRef(null);
   const knownLast = useRef({});
   const lastRemind = useRef(0);
@@ -59,8 +62,8 @@ export default function GestoreApp() {
     req('/api/store?action=health').then((h) => setDb(h.db)).catch(() => setDb({ ok: false, tipo: 'rete' }));
     let stored = '';
     try { stored = localStorage.getItem('ghep-g-pin') || ''; } catch (e) { /* ignora */ }
-    const cached = load('ghep-g-orders', null);
-    if (cached) { setOrders(cached); knownIds.current = new Set(cached.map((o) => o.id)); }
+    let cached = load('ghep-g-orders', null);
+    if (cached) { cached = cached.filter(attivo); setOrders(cached); knownIds.current = new Set(cached.map((o) => o.id)); }
     setSeen(load('ghep-g-seen', cached ? cached.map((o) => o.id) : []));
     setLastRead(load('ghep-g-lastread', {}));
     if (!stored) setPin('');
@@ -81,7 +84,8 @@ export default function GestoreApp() {
     if (!pin) return;
     try {
       const d = await req('/api/store', {}, hdr());
-      const list = d.orders;
+      const list = d.orders.filter(attivo);
+      if (typeof d.devices === 'number') setDevices(d.devices);
       if (knownIds.current) {
         const nuovi = list.filter((o) => !knownIds.current.has(o.id));
         if (nuovi.length) avvisa('GHEP 420', nuovi.length === 1 ? `Nuovo ordine ${nuovi[0].id} da ${nuovi[0].client}` : `${nuovi.length} nuovi ordini`, `ordine-${nuovi[0].id}`);
@@ -114,6 +118,12 @@ export default function GestoreApp() {
     }
   }, [pin, hdr, avvisa, blocca]);
   usePoll(carica, 4500, 40000);
+
+  // gli ordini più vecchi di 24 ore spariscono anche dallo schermo
+  useEffect(() => {
+    const t = setInterval(() => setOrders((p) => { const v = p.filter(attivo); return v.length === p.length ? p : v; }), 60000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => { if (pin) carica(); }, [pin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // link della piattaforma clienti
@@ -160,6 +170,7 @@ export default function GestoreApp() {
 
   const tabs = [
     { id: 'orders', label: 'Ordini', short: 'Ordini', icon: PackageCheck, badge: nDaLeggere },
+    { id: 'products', label: 'Prodotti', short: 'Prodotti', icon: UtensilsCrossed },
     { id: 'settings', label: 'Impostazioni', short: 'Impostazioni', icon: Cog },
   ];
 
@@ -205,14 +216,14 @@ export default function GestoreApp() {
               <div className="space-y-6">
                 <div>
                   <h1 className="text-3xl font-light tracking-wide">Ordini ricevuti</h1>
-                  <p className="text-xs text-muted mt-1">Tocca un ordine per rispondere in chat.</p>
+                  <p className="text-xs text-muted mt-1">Tocca un ordine per rispondere in chat. Ordini e chat si cancellano da soli dopo 24 ore.</p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  {[['Ordini', orders.length], ['Da leggere', nDaLeggere]].map(([l, v], i) => (
-                    <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className={`glass-card rounded-3xl p-5 ${l === 'Da leggere' && v > 0 ? 'ring-2 ring-accent/60 glow' : ''}`}>
+                <div className="grid grid-cols-3 gap-3">
+                  {[['Ordini', orders.length], ['Da leggere', nDaLeggere], ['Clienti', devices]].map(([l, v], i) => (
+                    <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className={`glass-card rounded-3xl p-4 md:p-5 ${l === 'Da leggere' && v > 0 ? 'ring-2 ring-accent/60 glow' : ''}`}>
                       <p className="text-[11px] uppercase tracking-widest text-muted">{l}</p>
-                      <p className="text-4xl font-light mt-1 text-accent"><AnimatedNumber value={v} /></p>
+                      <p className="text-3xl md:text-4xl font-light mt-1 text-accent"><AnimatedNumber value={v} /></p>
                     </motion.div>
                   ))}
                 </div>
@@ -229,7 +240,7 @@ export default function GestoreApp() {
                         const nuovo = nonVisto(o);
                         const msg = nonLetto(o);
                         return (
-                          <motion.div key={o.id} layout variants={voce} exit={{ opacity: 0, x: 80, scale: 0.95 }} whileHover={{ y: -3 }}
+                          <motion.div key={o.id} layout variants={voce} initial="hidden" animate="show" exit={{ opacity: 0, x: 80, scale: 0.95 }} whileHover={{ y: -3 }}
                             className={`glass-card rounded-3xl p-5 space-y-4 ${nuovo || msg ? 'ring-2 ring-accent/70 glow' : ''}`}>
                             <div className="flex items-start justify-between gap-3">
                               <div>
@@ -244,7 +255,8 @@ export default function GestoreApp() {
                                 )}
                               </AnimatePresence>
                             </div>
-                            <p className="py-3.5 border-y border-accent/15 text-sm whitespace-pre-wrap">{o.text}</p>
+                            <Righe o={o} />
+                            <p className="text-[11px] text-muted flex items-center gap-1 -mt-1"><Timer className="w-3 h-3" /> {scadenza(o.createdAt)}</p>
                             <div className="flex items-center justify-between gap-3">
                               <motion.button whileTap={{ scale: 0.93 }} onClick={() => elimina(o)}
                                 className={`px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 border transition-colors ${delId === o.id ? 'bg-rose-500 border-rose-500 text-white' : 'border-ink/15 text-muted hover:text-rose-400'}`}>
@@ -262,6 +274,8 @@ export default function GestoreApp() {
                 )}
               </div>
             )}
+
+            {tab === 'products' && <Prodotti hdr={hdr} setToast={setToast} />}
 
             {tab === 'settings' && (
               <SettingsView theme={theme} install={install} version={VERSION}
@@ -286,6 +300,32 @@ export default function GestoreApp() {
       </AnimatePresence>
 
       {splashEl}
+    </div>
+  );
+}
+
+function scadenza(iso) {
+  const ms = Date.parse(iso) + DAY - Date.now();
+  if (ms <= 0) return 'In cancellazione';
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  return `Si cancella tra ${h > 0 ? `${h} h ` : ''}${m} min`;
+}
+
+function Righe({ o }) {
+  if (!o.items || !o.items.length) return <p className="py-3.5 border-y border-accent/15 text-sm whitespace-pre-wrap">{o.text}</p>;
+  return (
+    <div className="py-3.5 border-y border-accent/15 space-y-1.5 text-sm">
+      {o.items.map((r, i) => (
+        <div key={i} className="flex justify-between gap-3">
+          <span><span className="text-accent font-medium">{r.qty} ×</span> {r.name} <span className="text-muted text-xs">({euro(r.price)})</span></span>
+          <span className="text-muted tabular-nums">{euro(r.price * r.qty)}</span>
+        </div>
+      ))}
+      {o.note && <p className="text-xs text-muted pt-1">Nota: {o.note}</p>}
+      <div className="flex justify-between gap-3 pt-2 font-semibold">
+        <span>Totale</span><span className="text-accent tabular-nums">{euro(o.total)}</span>
+      </div>
     </div>
   );
 }

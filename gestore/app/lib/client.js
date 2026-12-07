@@ -20,3 +20,9 @@ export function quando(iso) {
   if (d.toDateString() === ieri.toDateString()) return `Ieri, ${h}`;
   return `${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}, ${h}`;
 }
+
+// Prezzo in euro: 5 € · 7,50 €
+export const euro = (n) => {
+  const v = Number(n) || 0;
+  return `${v.toLocaleString('it-IT', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })} €`;
+};
