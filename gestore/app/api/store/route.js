@@ -1,53 +1,71 @@
-import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
+import * as S from '../../lib/server';
 
-const redis = new Redis({
-  url: process.env.KV_REST_API_URL || process.env.ARCHIVIAZIONE_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
-  token: process.env.KV_REST_API_TOKEN || process.env.ARCHIVIAZIONE_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN,
-});
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
-const ORDERS_KEY = 'ghep420:orders:permanent';
-const MSG_TTL_SECONDS = 86400; // 24 ore
+const PIN = process.env.ADMIN_PIN || '1010';
+const json = (data, status = 200) => NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const fail = (e) => json({ error: e.message || 'Errore del server' }, e.status || 500);
+const NODB = 'Database non collegato: ordini e messaggi non vengono salvati. Collega Upstash Redis al progetto e fai il Redeploy.';
+const autorizzato = (request) => request.headers.get('x-admin-pin') === PIN;
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const orderId = searchParams.get('orderId');
+    const sp = new URL(request.url).searchParams;
+    if (sp.get('action') === 'health') return json({ version: S.VERSION, db: await S.dbHealth() });
+    if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
+    if (sp.get('action') === 'auth') return json({ ok: true });
+    if (!S.redis) return json({ error: NODB }, 503);
 
-    if (orderId) {
-      const msgs = (await redis.get(`ghep420:chat:${orderId}`)) || [];
-      return NextResponse.json({ messages: msgs });
+    if (sp.get('action') === 'config') {
+      const c = await S.getConfig();
+      return json({ clientUrl: c.clientUrl || process.env.NEXT_PUBLIC_CLIENT_URL || '' });
     }
 
-    const orders = (await redis.get(ORDERS_KEY)) || [];
-    return NextResponse.json({ orders });
-  } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    const orderId = sp.get('orderId');
+    if (orderId) {
+      const o = await S.getOrder(orderId);
+      if (!o) return json({ error: 'Ordine non trovato.' }, 404);
+      return json({ messages: await S.listMessages(o.id, Number(sp.get('since')) || 0) });
+    }
+
+    const ids = ((await S.redis.lrange(S.K.orders, -300, -1)) || []);
+    const orders = (await S.loadOrders(ids, S.K.orders)).reverse();
+    return json({ orders });
+  } catch (e) {
+    return fail(e);
   }
 }
 
 export async function POST(request) {
   try {
-    const body = await request.json();
+    if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
+    if (!S.redis) return json({ error: NODB }, 503);
+    const b = await request.json();
 
-    if (body.type === 'order') {
-      const orders = (await redis.get(ORDERS_KEY)) || [];
-      const updated = [body.order, ...orders];
-      await redis.set(ORDERS_KEY, updated);
-      return NextResponse.json({ success: true, orders: updated });
+    if (b.type === 'message') {
+      const o = await S.getOrder(b.orderId);
+      if (!o) return json({ error: 'Ordine non trovato.' }, 404);
+      return json({ message: await S.addMessage(o, 'distributore', b.text, b.image) }, 201);
     }
+    if (b.type === 'config') return json(await S.setConfig({ clientUrl: b.clientUrl }));
+    return json({ error: 'Richiesta non valida.' }, 400);
+  } catch (e) {
+    return fail(e);
+  }
+}
 
-    if (body.type === 'message') {
-      const key = `ghep420:chat:${body.orderId}`;
-      const msgs = (await redis.get(key)) || [];
-      const updated = [...msgs, body.message];
-      // Imposta auto-distruzione dei messaggi dopo 24 ore (86400 secondi)
-      await redis.set(key, updated, { ex: MSG_TTL_SECONDS });
-      return NextResponse.json({ success: true, messages: updated });
-    }
-
-    return NextResponse.json({ error: 'Tipo richiesta non valido' }, { status: 400 });
-  } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+// Cancella subito un ordine, la sua chat e le foto
+export async function DELETE(request) {
+  try {
+    if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
+    if (!S.redis) return json({ error: NODB }, 503);
+    const id = new URL(request.url).searchParams.get('orderId');
+    const o = id ? await S.getOrder(id) : null;
+    if (o) await S.destroyOrder(o);
+    return json({ ok: true });
+  } catch (e) {
+    return fail(e);
   }
 }

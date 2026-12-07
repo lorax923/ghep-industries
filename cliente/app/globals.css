@@ -2,8 +2,73 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  background-color: #080808;
-  color: #f5f5f7;
-  font-family: sans-serif;
+/* ============ Colori: modalità + tavolozza (vedi lib/palettes.js) ============ */
+:root { --accent: 197 160 89; --on-accent: 10 10 10; --bg: 10 10 10; --panel: 24 24 26; --ink: 245 245 247; --muted: 152 152 160; }
+html[data-theme='dark'] { color-scheme: dark; --ink: 245 245 247; --muted: 152 152 160; }
+html[data-theme='light'] { color-scheme: light; --ink: 28 27 24; --muted: 104 102 96; }
+
+html[data-palette='oro'][data-theme='dark'] { --accent: 197 160 89; --on-accent: 10 10 10; --bg: 10 10 10; --panel: 24 24 26; }
+html[data-palette='oro'][data-theme='light'] { --accent: 150 115 40; --on-accent: 255 255 255; --bg: 247 245 240; --panel: 255 255 255; }
+html[data-palette='smeraldo'][data-theme='dark'] { --accent: 52 199 140; --on-accent: 4 28 18; --bg: 6 15 12; --panel: 16 27 23; }
+html[data-palette='smeraldo'][data-theme='light'] { --accent: 14 140 92; --on-accent: 255 255 255; --bg: 241 248 245; --panel: 255 255 255; }
+html[data-palette='zaffiro'][data-theme='dark'] { --accent: 96 150 255; --on-accent: 5 15 40; --bg: 8 11 20; --panel: 18 23 36; }
+html[data-palette='zaffiro'][data-theme='light'] { --accent: 40 96 220; --on-accent: 255 255 255; --bg: 241 244 251; --panel: 255 255 255; }
+html[data-palette='rubino'][data-theme='dark'] { --accent: 240 90 95; --on-accent: 40 4 6; --bg: 16 8 9; --panel: 30 18 19; }
+html[data-palette='rubino'][data-theme='light'] { --accent: 200 40 50; --on-accent: 255 255 255; --bg: 252 244 244; --panel: 255 255 255; }
+html[data-palette='ametista'][data-theme='dark'] { --accent: 167 124 255; --on-accent: 20 8 45; --bg: 12 9 20; --panel: 24 20 36; }
+html[data-palette='ametista'][data-theme='light'] { --accent: 118 70 220; --on-accent: 255 255 255; --bg: 247 244 253; --panel: 255 255 255; }
+html[data-palette='corallo'][data-theme='dark'] { --accent: 255 133 100; --on-accent: 45 12 4; --bg: 17 10 8; --panel: 30 21 18; }
+html[data-palette='corallo'][data-theme='light'] { --accent: 214 80 48; --on-accent: 255 255 255; --bg: 255 246 242; --panel: 255 255 255; }
+html[data-palette='turchese'][data-theme='dark'] { --accent: 45 212 228; --on-accent: 3 30 36; --bg: 6 14 16; --panel: 15 28 31; }
+html[data-palette='turchese'][data-theme='light'] { --accent: 8 145 160; --on-accent: 255 255 255; --bg: 238 248 249; --panel: 255 255 255; }
+html[data-palette='argento'][data-theme='dark'] { --accent: 196 198 208; --on-accent: 12 12 14; --bg: 10 10 11; --panel: 24 24 26; }
+html[data-palette='argento'][data-theme='light'] { --accent: 90 94 108; --on-accent: 255 255 255; --bg: 244 244 246; --panel: 255 255 255; }
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body {
+    @apply bg-canvas text-ink antialiased;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+    transition: background-color .5s ease, color .5s ease;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  input, textarea, button { font-family: inherit; }
+}
+
+@layer components {
+  .glass-card {
+    background: rgb(var(--panel) / 0.72);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid rgb(var(--accent) / 0.2);
+    transition: border-color .4s ease, box-shadow .4s ease, background-color .5s ease;
+  }
+  html[data-theme='light'] .glass-card { box-shadow: 0 14px 34px rgb(28 27 24 / 0.07); }
+  .glow { box-shadow: 0 0 34px rgb(var(--accent) / 0.28); }
+
+  .btn-primary { @apply inline-flex items-center justify-center rounded-xl bg-accent text-onaccent font-semibold tracking-wider shadow-lg shadow-accent/25 transition-opacity hover:opacity-90; }
+  .btn-ghost { @apply inline-flex items-center justify-center rounded-xl border border-accent/40 text-accent font-semibold tracking-wider transition-colors hover:bg-accent/10; }
+
+  /* text-base = 16px: evita lo zoom automatico di iPhone nei campi */
+  .field { @apply rounded-xl bg-ink/5 border border-accent/30 px-4 py-3 text-base outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:bg-ink/10; }
+}
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Sfondo ambientale */
+.orb { position: absolute; border-radius: 9999px; filter: blur(90px); opacity: .18; background: rgb(var(--accent)); transition: background .6s ease; }
+.orb-a { width: 46vmax; height: 46vmax; top: -18vmax; left: -12vmax; animation: drift 22s ease-in-out infinite; }
+.orb-b { width: 38vmax; height: 38vmax; bottom: -16vmax; right: -10vmax; animation: drift 28s ease-in-out infinite reverse; }
+html[data-theme='light'] .orb { opacity: .13; }
+@keyframes drift { 0%,100% { transform: translate(0,0) scale(1); } 33% { transform: translate(6vmax,4vmax) scale(1.12); } 66% { transform: translate(-3vmax,7vmax) scale(.94); } }
+
+/* Cambio tema: il nuovo aspetto si apre a cerchio dal punto toccato */
+html.vt-circle::view-transition-old(root),
+html.vt-circle::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html.vt-circle::view-transition-old(root) { z-index: 1; }
+html.vt-circle::view-transition-new(root) { z-index: 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

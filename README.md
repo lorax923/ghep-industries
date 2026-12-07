@@ -1,10 +1,8 @@
-# GHEP 420 — Premium Platform v2.0
+# GHEP 420 v4
 
-Piattaforma protetta con transizioni fluide, modalità Giorno/Notte integrata, chat avanzata con risposte preimpostate ("vieni a melas", "sto arrivando a melas", "vieni sotto casa", "sto uscendo di casa", "sono occupato"), guide per l'installazione PWA (Safari/Chrome) e condivisione rapida.
+Due app Next.js, ognuna è un progetto Vercel separato:
+- cliente/  -> piattaforma clienti
+- gestore/  -> pannello del gestore (PIN predefinito: 1010)
 
-## Avvio rapido
-```bash
-npm install
-npm run dev
-```
-Accedi con passcode: **420**
+Entrambi i progetti devono essere collegati allo STESSO database Upstash Redis.
+Variabili facoltative:  ADMIN_PIN (gestore, 4 cifre)  ·  NEXT_PUBLIC_CLIENT_URL (gestore, link clienti)
