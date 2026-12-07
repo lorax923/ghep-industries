@@ -1,26 +1,24 @@
-export function compressImage(file, maxWidth = 600, quality = 0.72) {
+// Ridimensiona e comprime una foto nel browser prima dell'invio
+export function comprimiImmagine(file, max = 900, qualita = 0.72) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onerror = () => reject(new Error('Lettura del file non riuscita'));
+    reader.onload = () => {
       const img = new Image();
+      img.onerror = () => reject(new Error('Immagine non valida'));
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s);
+        c.height = Math.round(img.height * s);
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff';
+        x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', qualita));
       };
-      img.onerror = reject;
-      img.src = event.target.result;
+      img.src = reader.result;
     };
-    reader.onerror = reject;
     reader.readAsDataURL(file);
   });
 }

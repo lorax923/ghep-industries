@@ -1,103 +1,71 @@
 import { NextResponse } from 'next/server';
-import { Redis } from '@upstash/redis';
+import * as S from '../../lib/server';
 
-const hasRedis = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
-const redis = hasRedis
-  ? new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN,
-    })
-  : null;
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
-const STORE_KEY = 'ghep:store:v5';
+const PIN = process.env.ADMIN_PIN || '1010';
+const json = (data, status = 200) => NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const fail = (e) => json({ error: e.message || 'Errore del server' }, e.status || 500);
+const NODB = 'Database non collegato: ordini e messaggi non vengono salvati. Collega Upstash Redis al progetto e fai il Redeploy.';
+const autorizzato = (request) => request.headers.get('x-admin-pin') === PIN;
 
-// Fallback in memoria se le variabili Redis non sono ancora configurate in locale
-let memoryStore = null;
-
-const defaultData = {
-  products: [
-    {
-      id: 'prod-1',
-      name: 'Selezione Gold',
-      description: 'Qualità premium disponibile in diversi tagli',
-      image: '',
-      prices: [5, 10, 15, 20, 30, 50],
-      available: true,
-    },
-    {
-      id: 'prod-2',
-      name: 'Selezione Classic',
-      description: 'Prodotto classico sempre disponibile',
-      image: '',
-      prices: [5, 10, 15, 20],
-      available: true,
-    },
-  ],
-  orders: [],
-  messages: [],
-};
-
-async function readStore() {
-  if (redis) {
-    let data = await redis.get(STORE_KEY);
-    if (!data) {
-      data = defaultData;
-      await redis.set(STORE_KEY, data);
-    }
-    return data;
-  }
-  if (!memoryStore) memoryStore = JSON.parse(JSON.stringify(defaultData));
-  return memoryStore;
-}
-
-async function writeStore(data) {
-  if (redis) {
-    await redis.set(STORE_KEY, data);
-  } else {
-    memoryStore = data;
-  }
-}
-
-export async function GET() {
+export async function GET(request) {
   try {
-    const data = await readStore();
-    return NextResponse.json(data);
-  } catch (e) {
-    return NextResponse.json(defaultData);
-  }
-}
+    const sp = new URL(request.url).searchParams;
+    if (sp.get('action') === 'health') return json({ version: S.VERSION, db: await S.dbHealth() });
+    if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
+    if (sp.get('action') === 'auth') return json({ ok: true });
+    if (!S.redis) return json({ error: NODB }, 503);
 
-export async function POST(req) {
-  try {
-    const body = await req.json();
-    let data = await readStore();
-
-    if (body.action === 'update_products') {
-      data.products = body.products || [];
-    } else if (body.action === 'add_order') {
-      data.orders = [body.order, ...(data.orders || [])];
-    } else if (body.action === 'update_order_status') {
-      data.orders = (data.orders || []).map((o) =>
-        o.id === body.orderId ? { ...o, status: body.status } : o
-      );
-    } else if (body.action === 'delete_order') {
-      data.orders = (data.orders || []).filter((o) => o.id !== body.orderId);
-    } else if (body.action === 'add_message') {
-      data.messages = [...(data.messages || []), body.message];
-    } else if (body.action === 'clear_chat') {
-      if (body.clientId) {
-        data.messages = (data.messages || []).filter((m) => m.clientId !== body.clientId);
-      } else {
-        data.messages = [];
-      }
-    } else if (body.action === 'verify_pin') {
-      const expected = process.env.ADMIN_PIN || '1010';
-      return NextResponse.json({ valid: String(body.pin) === String(expected) });
+    if (sp.get('action') === 'config') {
+      const c = await S.getConfig();
+      return json({ clientUrl: c.clientUrl || process.env.NEXT_PUBLIC_CLIENT_URL || '' });
     }
 
-    await writeStore(data);
-    return NextResponse.json({ success: true, data });
+    const orderId = sp.get('orderId');
+    if (orderId) {
+      const o = await S.getOrder(orderId);
+      if (!o) return json({ error: 'Ordine non trovato.' }, 404);
+      return json({ messages: await S.listMessages(o.id, Number(sp.get('since')) || 0) });
+    }
+
+    const ids = ((await S.redis.lrange(S.K.orders, -300, -1)) || []);
+    const orders = (await S.loadOrders(ids, S.K.orders)).reverse();
+    return json({ orders });
   } catch (e) {
-    return NextResponse.json({ success: false, error: e.message }, { status: 500 });
+    return fail(e);
+  }
+}
+
+export async function POST(request) {
+  try {
+    if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
+    if (!S.redis) return json({ error: NODB }, 503);
+    const b = await request.json();
+
+    if (b.type === 'message') {
+      const o = await S.getOrder(b.orderId);
+      if (!o) return json({ error: 'Ordine non trovato.' }, 404);
+      return json({ message: await S.addMessage(o, 'distributore', b.text, b.image) }, 201);
+    }
+    if (b.type === 'config') return json(await S.setConfig({ clientUrl: b.clientUrl }));
+    return json({ error: 'Richiesta non valida.' }, 400);
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// Cancella subito un ordine, la sua chat e le foto
+export async function DELETE(request) {
+  try {
+    if (!autorizzato(request)) return json({ error: 'PIN errato.' }, 401);
+    if (!S.redis) return json({ error: NODB }, 503);
+    const id = new URL(request.url).searchParams.get('orderId');
+    const o = id ? await S.getOrder(id) : null;
+    if (o) await S.destroyOrder(o);
+    return json({ ok: true });
+  } catch (e) {
+    return fail(e);
   }
 }
